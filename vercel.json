@@ -3,13 +3,13 @@
   "outputDirectory": "public",
   "regions": ["hkg1"],
   "functions": {
-    "api/index.js": {
+    "api/card.js": {
       "includeFiles": "{assets/**,config/player.example.json}"
     }
   },
   "rewrites": [
-    { "source": "/card.svg", "destination": "/api/index" },
-    { "source": "/health", "destination": "/api/index" },
-    { "source": "/api/(.*)", "destination": "/api/index" }
+    { "source": "/card.svg", "destination": "/api/card" },
+    { "source": "/health", "destination": "/api/card" },
+    { "source": "/api/(.*)", "destination": "/api/card" }
   ]
 }

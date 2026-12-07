@@ -4,6 +4,7 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { normalizeHistory, normalizeMatchV5History, normalizeRanked, statistics, validateSnapshot, mergeSnapshots, publicSnapshot, CardError, selectHistory } from '../src/model.mjs';
 import { parseCommandLine, parseLockfile, createLcuClient, selectClientProcess, fetchSgpByQueues } from '../src/lcu.mjs';
 import { collectSnapshot, saveSnapshot, readSnapshot } from '../src/collector.mjs';
@@ -455,4 +456,8 @@ test('POST 与 PUT /api/snapshot 均支持真实推送、返回安全错误码�
   const defaultSvg = await (await fetch(`${base}/card.svg?layout=wide&style=hex&theme=dark`)).text();
   assert.match(defaultSvg, /-outer"><rect width="640" height="350" rx="20"\/><\/clipPath>/);
   assert.ok(defaultSvg.includes('rx="19.25"'));
+
+  // Vercel Serverless 入口不得引入顶层 await，确保 CJS require(esm) 同步加载不抛 ERR_REQUIRE_ASYNC_MODULE
+  const vercelEntry = createRequire(import.meta.url)('../api/card.js');
+  assert.equal(typeof vercelEntry.default, 'function');
 });

@@ -57,14 +57,16 @@ export async function publishSnapshot(snapshot, { targets, env = process.env, re
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const snapshot = await readSnapshot();
-  if (!snapshot) {
-    console.error(JSON.stringify({ ok: false, code: 'NO_LOCAL_SNAPSHOT', message: '本地尚无已采集快照，请先运行 pnpm sync:client。' }));
-    process.exitCode = 1;
-  } else {
+  (async () => {
+    const snapshot = await readSnapshot();
+    if (!snapshot) {
+      console.error(JSON.stringify({ ok: false, code: 'NO_LOCAL_SNAPSHOT', message: '本地尚无已采集快照，请先运行 pnpm sync:client。' }));
+      process.exitCode = 1;
+      return;
+    }
     const results = await publishSnapshot(snapshot);
     const allOk = results.length > 0 && results.every(r => r.ok);
     console.log(JSON.stringify({ ok: allOk, syncedAt: snapshot.syncedAt, targets: results }));
     if (results.length > 0 && !allOk) process.exitCode = 1;
-  }
+  })();
 }
