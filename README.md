@@ -22,6 +22,14 @@
 
 ## 快速开始
 
+### 一键部署（Vercel）
+
+点击一键克隆到自己的 Vercel 账号（可免费绑定 Upstash Redis 持久化快照；填入 `RIOT_API_KEY` 后自动开启外服定时同步与公开 Riot ID 在线查询）：
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/szoxidy/lol-stats-card)
+
+### 本地运行 / Docker 自托管
+
 需要 Node.js 22+ 与 pnpm。
 
 ```powershell
@@ -43,10 +51,13 @@ pnpm dev
 | 参数 | 可选值 |
 | --- | --- |
 | `layout` | `wide`（640×350）、`compact`（420×120） |
+| `style` | `hex`（六边形雷达，推荐）、`glass`（毛玻璃原画） |
 | `theme` | `dark`、`light` |
-| `background` | `miss-fortune`、`ahri`、`yasuo`、`jinx` |
+| `radius` | `20`（默认圆角）、`0`（直角满铺，适合嵌入带自定义裁剪的外层卡片） |
+| `background` | `auto`（跟随名片）、`miss-fortune`、`ahri`、`yasuo`、`jinx`、`champ:<id>_0` |
 | `motion` | `subtle`、`frames`、`static` |
-| `queue` | `all`、`solo`、`flex`、`ranked`、`hextech`、`aram`、`normal` |
+| `queue` | `ranked`、`solo`、`flex`、`all`、`hextech`、`aram`、`normal` |
+| `region` / `name` / `tag` | 服务端配置 `RIOT_API_KEY` 后，可直接按海外服 Riot ID 在线生成卡片（如 `region=KR&name=Faker&tag=KR1`，缓存 15 分钟、不覆盖站长快照） |
 | `download` | 存在时返回下载文件 |
 
 ---
