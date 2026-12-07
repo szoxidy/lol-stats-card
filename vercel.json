@@ -2,7 +2,7 @@
   "version": 2,
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "assets/**,config/player.example.json"
+      "includeFiles": "{assets/**,config/player.example.json}"
     }
   },
   "rewrites": [
