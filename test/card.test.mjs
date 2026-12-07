@@ -457,7 +457,10 @@ test('POST 与 PUT /api/snapshot 均支持真实推送、返回安全错误码�
   assert.match(defaultSvg, /-outer"><rect width="640" height="350" rx="20"\/><\/clipPath>/);
   assert.ok(defaultSvg.includes('rx="19.25"'));
 
-  // Vercel Serverless 入口不得引入顶层 await，确保 CJS require(esm) 同步加载不抛 ERR_REQUIRE_ASYNC_MODULE
+  // Vercel Web Fetch 入口同步加载与请求转发回归验证
   const vercelEntry = createRequire(import.meta.url)('../api/card.js');
-  assert.equal(typeof vercelEntry.default, 'function');
+  assert.equal(typeof vercelEntry.default?.fetch, 'function');
+  const healthRes = await vercelEntry.default.fetch(new Request('https://lol.example/health'));
+  assert.equal(healthRes.status, 200);
+  assert.equal((await healthRes.json()).ok, true);
 });
