@@ -10,7 +10,7 @@ import { publishSnapshot } from './publish.mjs';
 import { readPlayerConfig } from './settings.mjs';
 import { isRiotRegion, collectRiotSnapshot, RIOT_ROUTING } from './riot.mjs';
 
-const files = new Map([['/', ['public/index.html', 'text/html; charset=utf-8']], ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']], ['/style.css', ['public/style.css', 'text/css; charset=utf-8']]]);
+const files = new Map([['/', ['public/index.html', 'text/html; charset=utf-8']], ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']], ['/style.css', ['public/style.css', 'text/css; charset=utf-8']], ['/riot.txt', ['public/riot.txt', 'text/plain; charset=utf-8']]]);
 const safeError = error => error instanceof CardError ? { code: error.code, message: error.message } : { code: 'REQUEST_FAILED', message: '操作未完成，已有数据已保留。' };
 
 let resourcesPromise;
