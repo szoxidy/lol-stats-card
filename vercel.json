@@ -4,7 +4,7 @@
   "regions": ["hkg1"],
   "functions": {
     "api/card.js": {
-      "includeFiles": "{assets/**,config/player.example.json}"
+      "includeFiles": "{src/**,assets/**,config/player.example.json,public/**}"
     }
   },
   "rewrites": [
