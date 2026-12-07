@@ -4,112 +4,225 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>League Card · 英雄联盟个人资料卡</title>
+  <title>League Card · 英雄联盟个人战绩卡片工作台</title>
+  <meta name="description" content="零依赖开源英雄联盟个人战绩 SVG 卡片生成器：支持六边形能力雷达、毛玻璃原画与 Mini 卡片，兼容外服 Riot API 在线查询与国服客户端静默同步。">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
-<body>
+<body data-accent="auto">
+  <div class="ambient" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 2 20 12 12 22 4 12Z"/><path d="M12 7 16 12 12 17 8 12Z"/></svg>
+        </span>
+        <span class="brand-text">
+          <strong>League Card</strong>
+          <small>SVG Profile Studio</small>
+        </span>
+      </a>
+
+      <nav class="topbar-actions" aria-label="站点导航">
+        <span class="status-pill" id="source-pill">读取中</span>
+        <a class="nav-link" href="#self-host">自托管部署</a>
+        <a class="nav-link nav-link--github" href="https://github.com/szoxidy/lol-stats-card" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
   <main>
-    <header class="page-header">
-      <div class="brand">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 12 12 22 4 12Z"/><path d="M12 7 16 12 12 17 8 12Z"/></svg>
-        <span>League Card</span>
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>你的英雄联盟个人战绩卡</h1>
+        <p>零依赖纯 SVG 渲染，可直接嵌入个人主页与 GitHub README；支持外服 Riot ID 在线生成，也支持一键自托管并接入国服客户端静默同步。</p>
       </div>
-      <div class="header-meta">
-        <span class="pill" id="source-pill">等待同步</span>
-        <span class="local-label">本地预览</span>
-      </div>
-    </header>
 
-    <section class="showcase" aria-label="卡片预览舞台">
-      <div class="stage-meta">
-        <div class="player-badge">
-          <strong id="player-name">正在读取</strong>
-          <span id="player-region"></span>
+      <div class="mode-tabs" role="tablist" aria-label="数据模式">
+        <button type="button" class="mode-tab" role="tab" id="tab-host" data-mode="host" aria-selected="true">当前站点卡片</button>
+        <button type="button" class="mode-tab" role="tab" id="tab-lookup" data-mode="lookup" aria-selected="false">外服 Riot ID 生成</button>
+      </div>
+
+      <form class="lookup-bar" id="lookup-form" hidden>
+        <div class="lookup-fields">
+          <label class="field field--region">
+            <span>大区</span>
+            <select id="lookup-region" aria-label="海外大区">
+              <option value="KR">KR · 韩服</option>
+              <option value="JP1">JP1 · 日服</option>
+              <option value="NA1">NA1 · 美服</option>
+              <option value="EUW1">EUW1 · 欧西</option>
+              <option value="TW2">TW2 · 台服</option>
+              <option value="SG2">SG2 · 新加坡</option>
+              <option value="OC1">OC1 · 大洋洲</option>
+              <option value="EUN1">EUN1 · 欧北</option>
+              <option value="BR1">BR1 · 巴西</option>
+              <option value="LA1">LA1 · 拉美北</option>
+              <option value="LA2">LA2 · 拉美南</option>
+              <option value="TR1">TR1 · 土耳其</option>
+              <option value="RU">RU · 俄服</option>
+              <option value="VN2">VN2 · 越南</option>
+              <option value="TH2">TH2 · 泰国</option>
+              <option value="PH2">PH2 · 菲律宾</option>
+            </select>
+          </label>
+          <label class="field field--name">
+            <span>召唤师昵称</span>
+            <input type="text" id="lookup-name" maxlength="24" placeholder="例如 Faker" autocomplete="off">
+          </label>
+          <label class="field field--tag">
+            <span>Tag 标签</span>
+            <input type="text" id="lookup-tag" maxlength="9" placeholder="KR1" autocomplete="off">
+          </label>
+          <button type="submit" class="btn btn--primary lookup-submit" id="lookup-submit">生成卡片</button>
         </div>
-        <div class="stage-specs">
-          <span id="dimensions">640 × 350</span>
-          <span aria-hidden="true">·</span>
-          <span id="motion-label">柔光</span>
+        <p class="lookup-hint" id="lookup-hint">输入任意海外服 Riot ID（不含 # 号亦可），生成可直接嵌入主页的专属链接；国服账号请参考下方自托管方案。</p>
+      </form>
+    </section>
+
+    <section class="studio" aria-label="卡片实时工作台">
+      <div class="stage-panel">
+        <div class="stage-header">
+          <div class="player-meta">
+            <strong id="player-name">正在读取…</strong>
+            <span class="region-badge" id="player-region"></span>
+            <span class="region-badge region-badge--subtle" id="node-label"></span>
+          </div>
+          <div class="stage-specs">
+            <span id="dimensions">640 × 350</span>
+            <span aria-hidden="true">·</span>
+            <span id="motion-label">柔光动效</span>
+          </div>
+        </div>
+
+        <div class="card-stage" id="card-stage" aria-busy="true">
+          <div class="stage-glow" aria-hidden="true"></div>
+          <img id="card" class="wide" alt="英雄联盟个人战绩卡片预览" width="640" height="350">
+        </div>
+
+        <div class="stage-footer">
+          <div class="status-line" id="status" role="status" aria-live="polite">正在加载资料…</div>
+          <div class="stage-actions">
+            <a id="download" class="btn btn--primary" download="lol-card.svg">下载 SVG</a>
+            <button type="button" id="refresh" class="btn btn--ghost">刷新预览</button>
+          </div>
         </div>
       </div>
 
-      <div class="card-stage">
-        <img id="card" class="wide" alt="英雄联盟个人卡片预览" width="640" height="350">
-      </div>
+      <div class="controls-panel" aria-label="外观与筛选配置">
+        <div class="control-row">
+          <div class="control-block">
+            <span class="control-label">卡片样式</span>
+            <div class="segmented" role="group" aria-label="卡片样式">
+              <button type="button" data-layout="wide:hex" aria-pressed="true">六边形雷达</button>
+              <button type="button" data-layout="wide:glass" aria-pressed="false">毛玻璃原画</button>
+              <button type="button" data-layout="compact:glass" aria-pressed="false">Mini 卡</button>
+            </div>
+          </div>
 
-      <div class="primary-actions">
-        <a id="download" class="btn primary" download="lol-card.svg">下载 SVG</a>
-        <button type="button" id="copy" class="btn">复制图片地址</button>
-        <button type="button" id="copy-md" class="btn">复制 Markdown</button>
-        <button type="button" id="refresh" class="btn ghost">刷新预览</button>
+          <div class="control-block">
+            <span class="control-label">明暗主题</span>
+            <div class="segmented" role="group" aria-label="明暗主题">
+              <button type="button" data-theme="dark" aria-pressed="true"><span class="swatch dark"></span>深色</button>
+              <button type="button" data-theme="light" aria-pressed="false"><span class="swatch light"></span>浅色</button>
+            </div>
+          </div>
+
+          <div class="control-block">
+            <span class="control-label">边缘裁切</span>
+            <div class="segmented" role="group" aria-label="边缘裁切">
+              <button type="button" data-radius="20" aria-pressed="true">标准圆角</button>
+              <button type="button" data-radius="0" aria-pressed="false">直角满铺</button>
+            </div>
+          </div>
+
+          <div class="control-block">
+            <span class="control-label">动效</span>
+            <div class="segmented" role="group" aria-label="动效">
+              <button type="button" data-motion="subtle" aria-pressed="true">柔光</button>
+              <button type="button" data-motion="static" aria-pressed="false">静态</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-row control-row--queue">
+          <div class="control-block control-block--grow">
+            <span class="control-label">战绩队列</span>
+            <div class="queue-pills" role="group" aria-label="战绩队列">
+              <button type="button" data-queue="ranked" aria-pressed="true">排位汇总</button>
+              <button type="button" data-queue="solo" aria-pressed="false">单双排</button>
+              <button type="button" data-queue="flex" aria-pressed="false">灵活排位</button>
+              <button type="button" data-queue="all" aria-pressed="false">全部模式</button>
+              <button type="button" data-queue="hextech" aria-pressed="false">海克斯大乱斗</button>
+              <button type="button" data-queue="aram" aria-pressed="false">极地大乱斗</button>
+              <button type="button" data-queue="normal" aria-pressed="false">匹配</button>
+            </div>
+          </div>
+
+          <label class="control-block control-block--select">
+            <span class="control-label">背景原画</span>
+            <select id="background">
+              <option value="auto">跟随名片 / 自动主题</option>
+              <optgroup id="owned-skins" label="已拥有皮肤" hidden></optgroup>
+              <optgroup label="精选预设">
+                <option value="miss-fortune">武装战姬 · 厄运小姐</option>
+                <option value="ahri">九尾妖狐 · 阿狸</option>
+                <option value="yasuo">疾风剑豪 · 亚索</option>
+                <option value="jinx">暴走萝莉 · 金克丝</option>
+              </optgroup>
+              <optgroup id="all-champions" label="全部英雄原画"></optgroup>
+            </select>
+          </label>
+        </div>
+
+        <div class="embed-box">
+          <div class="embed-bar">
+            <div class="embed-tabs" role="tablist" aria-label="嵌入格式">
+              <button type="button" data-embed="url" aria-selected="true">图片链接</button>
+              <button type="button" data-embed="md" aria-selected="false">Markdown</button>
+              <button type="button" data-embed="html" aria-selected="false">HTML</button>
+            </div>
+            <button type="button" class="btn btn--copy" id="copy-embed">复制代码</button>
+          </div>
+          <pre class="embed-code"><code id="embed-code"></code></pre>
+        </div>
       </div>
     </section>
 
-    <section class="controls" aria-label="卡片外观与数据筛选">
-      <div class="control-group">
-        <label for="layout">卡片样式</label>
-        <select id="layout">
-          <option value="wide:hex">六边形能力卡 (640×350 · s23风)</option>
-          <option value="wide:glass">原画毛玻璃卡 (640×350)</option>
-          <option value="compact:glass">Mini 卡 (420×120)</option>
-        </select>
+    <section class="self-host" id="self-host" aria-label="开源自托管指南">
+      <div class="section-head">
+        <h2>3 步拥有你自己的战绩卡</h2>
+        <p>项目完全开源、零第三方依赖，任何玩家都可以免费部署自己的独立卡片服务，支持国服与全部 Riot 海外服。</p>
       </div>
 
-      <div class="control-group">
-        <label for="background">背景原画</label>
-        <select id="background">
-          <option value="auto">跟随客户端名片皮肤</option>
-          <optgroup id="owned-skins" label="我拥有的皮肤" hidden></optgroup>
-          <optgroup label="精选预设">
-            <option value="miss-fortune">武装战姬 · 厄运小姐</option>
-            <option value="ahri">九尾妖狐 · 阿狸</option>
-            <option value="yasuo">疾风剑豪 · 亚索</option>
-            <option value="jinx">暴走萝莉 · 金克丝</option>
-          </optgroup>
-          <optgroup id="all-champions" label="全部英雄原画"></optgroup>
-        </select>
+      <div class="guide-grid">
+        <article class="guide-card">
+          <span class="guide-step">01</span>
+          <h3>一键部署到 Vercel</h3>
+          <p>适合海外服或全球嵌入。绑定免费 Upstash Redis 保存快照；若填入 <code>RIOT_API_KEY</code>，即可自动开启海外服在线查询与定时刷新。</p>
+          <a class="guide-cta" href="https://vercel.com/new/clone?repository-url=https://github.com/szoxidy/lol-stats-card" target="_blank" rel="noopener noreferrer">Deploy with Vercel ↗</a>
+        </article>
+
+        <article class="guide-card">
+          <span class="guide-step">02</span>
+          <h3>Docker / 1Panel 独立源站</h3>
+          <p>国内访问低延迟。复制仓库并在 <code>deploy/.env</code> 填入 32 位以上随机 <code>LOL_CARD_SYNC_TOKEN</code>，一条命令拉起：</p>
+          <code class="guide-cmd">docker compose -f deploy/compose.yaml up -d</code>
+        </article>
+
+        <article class="guide-card">
+          <span class="guide-step">03</span>
+          <h3>国服本机只读静默同步</h3>
+          <p>国服无公开免登录接口，本机运行只读采集器从运行中的客户端回环读取战绩与名片皮肤，不碰账号密码或 Cookie，局后自动推送到公网。</p>
+          <code class="guide-cmd">pnpm sync:client &amp;&amp; pnpm push:snapshot</code>
+        </article>
       </div>
-
-      <div class="control-group">
-        <label for="queue">战绩模式</label>
-        <select id="queue">
-          <option value="ranked">排位汇总（单双 + 灵活）</option>
-          <option value="solo">单双排</option>
-          <option value="flex">灵活排位</option>
-          <option value="all">全部模式</option>
-          <option value="hextech">海克斯大乱斗</option>
-          <option value="aram">极地大乱斗</option>
-          <option value="normal">匹配模式</option>
-        </select>
-      </div>
-
-      <div class="control-group">
-        <label for="motion">动态效果</label>
-        <select id="motion">
-          <option value="subtle">柔光</option>
-          <option value="static">静态</option>
-        </select>
-      </div>
-
-      <fieldset class="control-group">
-        <legend>玻璃质感</legend>
-        <div class="theme-options">
-          <button type="button" data-theme="light" aria-pressed="true"><span class="swatch light"></span>浅色</button>
-          <button type="button" data-theme="dark" aria-pressed="false"><span class="swatch dark"></span>深色</button>
-        </div>
-      </fieldset>
-    </section>
-
-    <section class="embed-section" aria-label="嵌入代码与状态">
-      <div class="status" id="status" role="status" aria-live="polite">正在读取资料…</div>
-      <div class="embed"><code id="embed-code"></code></div>
-      <p class="address-note" id="source-note">主页只需引用一次固定 /card.svg 链接；服务端收到新快照后图片自动更新，无需重新构建主页。</p>
     </section>
 
     <footer>
-      <span>零依赖纯 SVG · 开源个人资料卡</span>
+      <span>League Card · 开源零依赖纯 SVG 个人战绩卡</span>
       <span>与 Riot Games、腾讯无隶属关系</span>
     </footer>
   </main>

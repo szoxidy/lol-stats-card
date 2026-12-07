@@ -464,3 +464,44 @@ test('POST 与 PUT /api/snapshot 均支持真实推送、返回安全错误码�
   assert.equal(healthRes.status, 200);
   assert.equal((await healthRes.json()).ok, true);
 });
+
+test('外服公开在线查询：命中缓存不重复拉取、不覆盖站长快照、拒绝国服与无密钥请求', async t => {
+  const directory = await sandbox(t);
+  const file = path.join(directory, 'host.json');
+  await saveSnapshot(fixture(), file);
+
+  let lookupCalls = 0;
+  const mockRiot = async ({ player }) => {
+    lookupCalls += 1;
+    const snap = fixture();
+    snap.profile = { name: player.name, tag: player.tag, level: 512, region: player.region, profileIconId: null };
+    return snap;
+  };
+
+  const withKey = await service(t, { file, riotApiKey: 'RGAPI-public-lookup-test', collectRiot: mockRiot, publish: async () => [] });
+  const profileInfo = await (await fetch(`${withKey}/api/profile`)).json();
+  assert.equal(profileInfo.publicLookup, true);
+  assert.ok(profileInfo.riotRegions.includes('KR'));
+
+  const first = await fetch(`${withKey}/card.svg?layout=wide&style=hex&theme=dark&region=KR&name=Faker&tag=KR1`);
+  assert.equal(first.status, 200);
+  const firstSvg = await first.text();
+  assert.ok(firstSvg.includes('Faker'));
+  assert.ok(firstSvg.includes('韩服'));
+  assert.ok(!firstSvg.includes('RGAPI-public-lookup-test'));
+
+  // 相同查询命中 TTL 缓存，不重复调用 collectRiot
+  const second = await fetch(`${withKey}/card.svg?layout=wide&style=hex&theme=light&region=KR&name=Faker&tag=KR1`);
+  assert.equal(second.status, 200);
+  assert.equal(lookupCalls, 1);
+
+  // 站长快照未被在线查询覆盖
+  const hostSvg = await (await fetch(`${withKey}/card.svg?layout=wide&style=hex`)).text();
+  assert.ok(hostSvg.includes(owner.gameName));
+  assert.ok(!hostSvg.includes('Faker'));
+
+  // 国服大区与无密钥实例返回明确 422 错误
+  assert.equal((await fetch(`${withKey}/card.svg?region=HN1&name=Test&tag=123`)).status, 422);
+  const noKey = await service(t, { file, riotApiKey: '', collectRiot: mockRiot });
+  assert.equal((await fetch(`${noKey}/card.svg?region=KR&name=Faker&tag=KR1`)).status, 422);
+});

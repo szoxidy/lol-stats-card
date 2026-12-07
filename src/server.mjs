@@ -8,7 +8,7 @@ import { collectSnapshot, readSnapshot, saveSnapshot, root } from './collector.m
 import { renderCard } from './render.mjs';
 import { publishSnapshot } from './publish.mjs';
 import { readPlayerConfig } from './settings.mjs';
-import { isRiotRegion, collectRiotSnapshot } from './riot.mjs';
+import { isRiotRegion, collectRiotSnapshot, RIOT_ROUTING } from './riot.mjs';
 
 const files = new Map([['/', ['public/index.html', 'text/html; charset=utf-8']], ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']], ['/style.css', ['public/style.css', 'text/css; charset=utf-8']]]);
 const safeError = error => error instanceof CardError ? { code: error.code, message: error.message } : { code: 'REQUEST_FAILED', message: '操作未完成，已有数据已保留。' };
@@ -113,7 +113,7 @@ function createKvStore(url, token, key = 'lol-card:snapshot', request = fetch) {
   };
 }
 
-export function createCardHandler({ file, store, collect = collectSnapshot, collectRiot = collectRiotSnapshot, publish = publishSnapshot, syncToken = process.env.LOL_CARD_SYNC_TOKEN, riotApiKey = process.env.RIOT_API_KEY, localSync = process.env.LOL_CARD_ENABLE_LOCAL_SYNC === '1', player, region = process.env.LOL_CARD_REGION || '本地' } = {}) {
+export function createCardHandler({ file, store, collect = collectSnapshot, collectRiot = collectRiotSnapshot, publish = publishSnapshot, syncToken = process.env.LOL_CARD_SYNC_TOKEN, riotApiKey = process.env.RIOT_API_KEY, localSync = process.env.LOL_CARD_ENABLE_LOCAL_SYNC === '1', player, region = process.env.LOL_CARD_REGION || '本地', lookupTtlMs = 15 * 60 * 1000, lookupRateLimit = 12 } = {}) {
   let busy = false;
   const kvUrl = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
   const kvToken = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -124,6 +124,42 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
   const resolveDataSource = resolvedPlayer => (Boolean(riotApiKey && isRiotRegion(resolvedPlayer?.region))
     ? { mode: 'riot-api', status: 'ready', automatic: true }
     : { mode: 'remote', status: 'not_configured', automatic: false });
+  const lookupCache = new Map();
+  const lookupQuota = new Map();
+  const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const resolvePublicLookup = async (req, url) => {
+    const rawRegion = url.searchParams.get('region');
+    const rawName = url.searchParams.get('name');
+    const rawTag = url.searchParams.get('tag');
+    if (rawRegion == null && rawName == null && rawTag == null) return null;
+    const platform = String(rawRegion || '').trim().toUpperCase();
+    const gameName = String(rawName || '').trim();
+    const tagLine = String(rawTag || '').trim().replace(/^#/, '');
+    if (!isRiotRegion(platform)) throw new CardError('RIOT_REGION_UNSUPPORTED', '在线查询仅支持 Riot 海外大区（如 KR、NA1、JP1、EUW1、TW2）；国服请使用本机同步。');
+    if (!gameName || gameName.length > 24 || !tagLine || tagLine.length > 8 || /[\/\\\r\n]/.test(gameName + tagLine)) {
+      throw new CardError('LOOKUP_INVALID', '请输入有效的 Riot ID 昵称与标签（如 Faker 与 KR1）。');
+    }
+    if (!riotApiKey) throw new CardError('RIOT_API_KEY_MISSING', '当前站点未开启外服在线查询（未配置 RIOT_API_KEY），可在自托管部署时配置开启。');
+
+    const cacheKey = `${platform}:${gameName.toLowerCase()}#${tagLine.toLowerCase()}`;
+    const now = Date.now();
+    const cached = lookupCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return { snapshot: cached.snapshot, player: cached.snapshot.profile };
+    }
+    const ip = clientIp(req);
+    const windowMs = 5 * 60 * 1000;
+    const recent = (lookupQuota.get(ip) || []).filter(ts => now - ts < windowMs);
+    if (recent.length >= lookupRateLimit) throw new CardError('RIOT_RATE_LIMITED', '查询过于频繁，请几分钟后再试。');
+    recent.push(now);
+    if (lookupQuota.size >= 256) lookupQuota.delete(lookupQuota.keys().next().value);
+    lookupQuota.set(ip, recent);
+
+    const snapshot = await collectRiot({ player: { name: gameName, tag: tagLine, region: platform }, apiKey: riotApiKey });
+    if (lookupCache.size >= 48) lookupCache.delete(lookupCache.keys().next().value);
+    lookupCache.set(cacheKey, { snapshot, expiresAt: now + lookupTtlMs });
+    return { snapshot, player: snapshot.profile };
+  };
   const current = () => storage.read();
   const persist = snap => storage.write(snap);
   const send = (res, status, body, type = 'application/json; charset=utf-8', extra = {}) => {
@@ -140,7 +176,7 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
       }
       if (req.method === 'GET' && url.pathname === '/api/profile') {
         const resolvedPlayer = await resolvePlayer();
-        send(res, 200, { current: publicSnapshot(await current()), player: resolvedPlayer, region, dataSource: resolveDataSource(resolvedPlayer) }); return;
+        send(res, 200, { current: publicSnapshot(await current()), player: resolvedPlayer, region, dataSource: resolveDataSource(resolvedPlayer), publicLookup: Boolean(riotApiKey), riotRegions: Object.keys(RIOT_ROUTING) }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/champions') {
         const [saved, { championCatalog, championList }] = await Promise.all([current(), loadResources()]);
@@ -153,11 +189,12 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
         send(res, 200, { ownedSkins, champions: championList }); return;
       }
       if (req.method === 'GET' && url.pathname === '/health') {
-        send(res, 200, { ok: true, region, hasData: Boolean(await current()), version: '0.1.0' }); return;
+        send(res, 200, { ok: true, region, hasData: Boolean(await current()), publicLookup: Boolean(riotApiKey), version: '0.1.0' }); return;
       }
       if (req.method === 'GET' && url.pathname === '/card.svg') {
-        const [saved, resources] = await Promise.all([current(), loadResources()]);
-        const resolvedPlayer = player || resources.configuredPlayer;
+        const lookup = await resolvePublicLookup(req, url);
+        const [saved, resources] = await Promise.all([lookup ? Promise.resolve(lookup.snapshot) : current(), loadResources()]);
+        const resolvedPlayer = lookup ? lookup.player : (player || resources.configuredPlayer);
         const bgParam = url.searchParams.get('background') || 'auto';
         const styleParam = url.searchParams.get('style') || 'glass';
         const [art, icons] = await Promise.all([cardArtwork(bgParam, saved, resources.championKeys), cardIcons(saved, resources.championNames, url.searchParams.get('queue') || 'all')]);
