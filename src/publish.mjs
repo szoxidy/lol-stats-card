@@ -1,5 +1,17 @@
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CardError, validateSnapshot } from './model.mjs';
+import { readSnapshot } from './collector.mjs';
+
+const SAFE_ERROR_CODES = new Set([
+  'UNAUTHORIZED', 'SYNC_BUSY', 'BODY_TOO_LARGE', 'INVALID_JSON',
+  'INVALID_SNAPSHOT', 'STALE_SNAPSHOT', 'REQUEST_FAILED',
+]);
+
+function isLoopback(url) {
+  return url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
+}
 
 export async function publishSnapshot(snapshot, { targets, env = process.env, request = fetch } = {}) {
   if (!targets) {
@@ -14,12 +26,45 @@ export async function publishSnapshot(snapshot, { targets, env = process.env, re
     const name = typeof target.name === 'string' ? target.name.slice(0, 20) : `站点 ${index + 1}`;
     let url;
     try { url = new URL(target.url); } catch { return { name, ok: false, code: 'INVALID_URL' }; }
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !['/api/snapshot', '/lol-card/api/snapshot'].includes(url.pathname)) return { name, ok: false, code: 'INVALID_URL' };
+    const validScheme = url.protocol === 'https:' || isLoopback(url);
+    if (!validScheme || url.username || url.password || url.search || url.hash || !['/api/snapshot', '/lol-card/api/snapshot'].includes(url.pathname)) {
+      return { name, ok: false, code: 'INVALID_URL' };
+    }
+    const method = target.method === 'PUT' ? 'PUT' : 'POST';
     const token = /^[A-Z][A-Z0-9_]+$/.test(target.tokenEnv || '') ? env[target.tokenEnv] : null;
     if (!token || token.length < 32) return { name, ok: false, code: 'TOKEN_MISSING' };
     try {
-      const response = await request(url, { method: 'PUT', redirect: 'error', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body, signal: AbortSignal.timeout(12000) });
-      return { name, ok: response.ok, code: response.ok ? 'SYNCED' : `HTTP_${response.status}` };
-    } catch { return { name, ok: false, code: 'UPLOAD_FAILED' }; }
+      const response = await request(url, {
+        method,
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body,
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.ok) return { name, ok: true, code: 'SYNCED' };
+      let serverCode = null;
+      if (typeof response.json === 'function') {
+        try {
+          const payload = await response.json();
+          if (SAFE_ERROR_CODES.has(payload?.code)) serverCode = payload.code;
+        } catch { /* 忽略非 JSON 响应体 */ }
+      }
+      return { name, ok: false, code: serverCode || `HTTP_${response.status}` };
+    } catch (error) {
+      return { name, ok: false, code: error?.name === 'TimeoutError' ? 'TIMEOUT' : 'UPLOAD_FAILED' };
+    }
   }));
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const snapshot = await readSnapshot();
+  if (!snapshot) {
+    console.error(JSON.stringify({ ok: false, code: 'NO_LOCAL_SNAPSHOT', message: '本地尚无已采集快照，请先运行 pnpm sync:client。' }));
+    process.exitCode = 1;
+  } else {
+    const results = await publishSnapshot(snapshot);
+    const allOk = results.length > 0 && results.every(r => r.ok);
+    console.log(JSON.stringify({ ok: allOk, syncedAt: snapshot.syncedAt, targets: results }));
+    if (results.length > 0 && !allOk) process.exitCode = 1;
+  }
 }

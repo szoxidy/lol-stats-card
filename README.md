@@ -1,10 +1,6 @@
 # League Card
 
-紧凑的英雄联盟个人SVG资料卡。头像、英雄横幅、赛季段位和近期战绩，放进可独立嵌入主页的图片。
-
-**当前为预览版：渲染、快照服务、本机只读采集备选和双端发布已实现；国服免客户端远程来源尚未接通，不能仅凭ID持续自动更新。** 默认服务只读快照，不启动或连接游戏客户端。
-
-当前来源调查及无界面登录的边界见[数据来源核验](docs/data-sources.md)。
+零依赖、纯静态 SVG 英雄联盟个人战绩资料卡。全出血英雄原画搭配 Bento 磨砂玻璃布局，可直接用 `<img>` 或 Markdown 嵌入个人主页、博客与 GitHub README。
 
 ![标准深色卡片：演示资料](examples/standard-dark.svg)
 
@@ -12,20 +8,21 @@
 
 以上为独立构造的演示资料，不对应真实账号。
 
-## 外观
+## 特性
 
-- 标准550×320、Mini400×120，两套独立布局。
-- 武装战姬厄运小姐、阿狸、亚索、金克丝横幅；深色和浅色主题。
-- 真实头像、游戏段位徽章、常用英雄、等级六边形和真实对局胜负轨迹。
-- 不展示无意义的进度横条、阈值能力雷达或重复统计徽章。
-- 轻动效、24帧环境光效、静态；遵从减少动画偏好。24帧为SVG光效，不是角色原画帧动画。
-- 图片与字体内嵌、重复图片去重；无前端框架，无第三方运行依赖。
+- **原画全出血 Bento 玻璃设计**：标准卡 `640×350`、Mini 签名卡 `420×120`，深/浅两套玻璃质感。
+- **随原画自适应配色**：武装战姬厄运小姐、灵魂莲华阿狸、疾风剑豪亚索、暴走萝莉金克丝四套高光色调自动匹配。
+- **真实战绩与模式联动**：支持 `all` / `solo` / `flex` / `ranked` / `hextech` / `aram` / `normal` 队列筛选，单双排与灵活排位独立展示对应段位，娱乐模式不借用排位段位；海克斯大乱斗保持 `KIWI / queueId 2400`。
+- **零第三方运行依赖**：纯 Node.js ESM，图片与数字字体全部内嵌去重，无外链图片，支持轻动效、24 帧光效与静态模式（尊重 `prefers-reduced-motion`）。
+- **面向国服与外服的双通道自动更新**：
+  - **外服（韩服/美服/日服/台服/欧服等）**：配置 `RIOT_API_KEY` 即开启纯云端定时自动更新，无需本机客户端。
+  - **国服（艾欧尼亚等腾讯大区）**：提供开机静默后台同步守护器（`pnpm watch:client` + Windows 计划任务脚本），自动监听对局结算并通过国服 SGP（优先，最多拉取 60 局覆盖多模式）+ LCU 回退静默推流到展示服务；**主页只需写死一次 `/card.svg` 链接，打完一局自动更新，无需手动提交文件或重传主页**。
 
 ![浅色卡片：演示资料](examples/standard-light.svg)
 
-## 本机运行
+## 快速开始
 
-需要Node.js 22+和package.json声明的pnpm版本。
+需要 Node.js 22+ 与 pnpm。
 
 ```powershell
 git clone https://github.com/szoxidy/lol-stats-card.git
@@ -35,77 +32,82 @@ Copy-Item config/player.example.json config/player.json
 pnpm dev
 ```
 
-打开`http://127.0.0.1:4187/`。编辑`config/player.json`配置昵称、标签和大区，该文件不会提交。没有真实快照时显示待更新，不用演示战绩顶替。“刷新预览”只重新读取快照，不查询账号。
+打开 `http://127.0.0.1:4187/` 进入暗黑预览工坊，编辑 `config/player.json` 填入你的昵称、标签与大区（该文件已忽略，不会提交）。
+
+### 卡片 URL 参数
 
 ```text
-/card.svg?layout=wide&theme=dark&background=miss-fortune&motion=subtle&queue=hextech
+/card.svg?layout=wide&theme=dark&background=miss-fortune&motion=subtle&queue=all
 ```
 
 | 参数 | 可选值 |
 | --- | --- |
-| `layout` | `wide`、`compact` |
+| `layout` | `wide`（640×350）、`compact`（420×120） |
 | `theme` | `dark`、`light` |
 | `background` | `miss-fortune`、`ahri`、`yasuo`、`jinx` |
 | `motion` | `subtle`、`frames`、`static` |
 | `queue` | `all`、`solo`、`flex`、`ranked`、`hextech`、`aram`、`normal` |
 | `download` | 存在时返回下载文件 |
 
-可用博客`<img>`或Markdown图片嵌入。GitHub等平台的图片代理可能缓存结果或停止动画。
+---
 
-主页使用展示服务的固定`/card.svg`图片地址，只接入一次；战绩更新写入服务端数据后，同一地址返回新卡片，无需重新构建或上传主页`dist`。下载SVG是某一时刻的快照，放进主页静态文件夹后不会自动变动。当前远程取数尚未接通，因此固定地址暂时仍展示最后保存的资料。
+## 自动更新方式（开源用户按大区自选）
 
-## 数据口径
+主页只需要引用一次固定链接（如 `https://你的域名/card.svg?layout=wide&theme=dark`），后续服务端快照变化时同一 URL 自动返回新图和新的 `ETag`，**不需要重新构建主页或提交代码**。
 
-渲染读取`data/profile.json`。`GET /api/profile`不公开内部账号哈希或客户端凭据。
+### 方式 A：外服账号（纯云端零客户端，推荐）
 
-- KDA为`(总击杀+总助攻)/max(1,总死亡)`。
-- 近期胜率只针对已识别的本人对局，不是总胜率或赛季胜率。
-- 区分峡谷、极地及`KIWI / queueId 2400`海克斯大乱斗；排除重复、早期重开和无法识别的本人记录。
-- 模式参数同时切换近期胜率、KDA、常用英雄、胜负轨迹、最近一局和段位布局。单双排只显示单双排段位，灵活排位只显示灵活段位；娱乐和匹配模式展示该模式英雄统计，不借用排位段位。全部和排位汇总显示两种排位；Mini同样遵守所选模式。
-- 单双排队列内的单人和双人组队共用同一段位；`solo`表示游戏中的“单双排”，不表示独立的单人段位。赛季排位胜负与近期统计独立。
-- 当前快照只保留所有模式合计的最近20局；选择模式是在这20局中筛选，不会伪称取得该模式的最近20局。例如其中仅5场灵活排位，就显示5场。没有匹配对局时明确显示空状态。
-- 缺失、空历史、未定级和来源失败分别处理；部分失败保留已有资料并标记时间。
-- 头像编号、图片和来源一并保存；换编号取图失败时不沿用旧头像。`reference-match`只表示按参考匹配官方素材，不能视作已核验的账号关联。
+如果你的账号在 `KR` / `NA1` / `JP1` / `TW2` / `EUW1` 等 Riot 官方 API 覆盖大区：
 
-## 可选本机采集
+1. 在 `config/player.json` 中填写大区代码（如 `"region": "KR"`）和 `name` / `tag`。
+2. 设置环境变量 `RIOT_API_KEY` 后直接运行 `pnpm start`（可按需设 `RIOT_API_INTERVAL_MS`，默认 15 分钟）。
+3. 服务端自动定时拉取最新段位与对局并更新卡片，完全无需本机客户端。
+
+### 方式 B：国服账号（开机静默无感自动推流）
+
+腾讯国服目前没有免鉴权的官方公开 API（详细核验见 [docs/data-sources.md](docs/data-sources.md)）。为了让国服玩家也能“打完一局主页自动变、不用手动操作”：
+
+1. 在 `config/targets.json`（复制自 `config/targets.example.json`）配置你的展示服务写入地址，并在环境变量中提供对应的 32 位以上 Bearer Token。
+2. 在 Windows 上以管理员身份执行一次计划任务注册：
 
 ```powershell
-pnpm probe:client
-pnpm sync:client
+powershell -ExecutionPolicy Bypass -File scripts/install-sync-task.ps1
+Start-ScheduledTask -TaskName LeagueCardAutoSync
 ```
 
-显式备选，需要本人已登录客户端，与免客户端更新不同。只读本人资料、段位、近期战绩和图标；不执行游戏操作、不注入、不读进程内存。认证信息仅在进程内存中使用，持久化采用字段白名单。
+后台守护进程（`src/watcher.mjs`）开机静默运行、无窗口、无 UAC 弹窗：
+- 未启动游戏时低频休眠；
+- 检测到客户端登录与每局游戏结算（`EndOfGame`）时，自动只读采集最新段位与多队列历史（优先国服 SGP 分页，失败无缝回退 LCU 20 局），并发 `PUT /api/snapshot` 推到你的国内/国外展示服务；
+- 不注入、不读进程内存、不执行游戏操作；所有认证令牌仅在进程内存中临时使用，绝不落盘、不打印、不上传。
 
-对局中大厅界面关闭时会继续识别后台客户端；后台未暴露可读会话时返回连接信息不可用，不能把发现进程当成已经读取到账号数据。旗帜、挑战勋章及账号背景需要实际资料验证后接入，不在示例中编造。
+卸载后台任务：
 
-服务默认禁用本机同步入口；公网展示服务保持`LOL_CARD_ENABLE_LOCAL_SYNC`关闭。
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/install-sync-task.ps1 -Uninstall
+```
 
-## 国内和国外独立展示
+如需手动测试单次本机采集，仍可使用 `pnpm probe:client` / `pnpm sync:client`。
 
-`src/publish.mjs`并发发布同一白名单快照，各端独立保存、渲染；一端失败不阻断另一端，也不清除上次成功数据。展示不跨境回源。
+---
 
-- `PUT /api/snapshot`：Bearer认证写入，拒绝错误账号与更旧快照。
-- `GET /card.svg`：支持ETag/304和短期缓存。
-- `GET /health`：检查服务及数据状态。
-- 模板位于`deploy/`，目标配置复制自`config/targets.example.json`；凭据通过环境变量提供。
+## 国内与海外双端独立展示
 
-`LOL_CARD_SYNC_TOKEN`至少32字符。真实源站、TLS、DNS分线路和双端图片均需分别验收。模板不代表已经部署，也不提供可用的国服远程数据源。
+`src/publish.mjs` 并发向多端展示服务推送同一份白名单快照；各端独立保存与渲染，一端失败不影响另一端，访客加载图片不触发上游请求也不跨境回源。
 
-## 开发
+- `PUT /api/snapshot`：Bearer 鉴权写入（Token 至少 32 字符），拒绝错误账号与更旧快照。
+- `GET /card.svg`：支持 `ETag` / `304` 与短期缓存。
+- `GET /health`：检查服务状态与快照就绪情况。
+- Docker 与反向代理模板位于 `deploy/`。
+
+## 开发与校验
 
 ```powershell
 pnpm check          # 语法检查
-pnpm test           # 数据、账号隔离、动画、采集与双端发布回归
-pnpm audit:release  # 核对已跟踪文件的私人路径、账号名称与疑似凭据
-pnpm examples       # 独立生成文档演示卡，不接触data目录
+pnpm test           # 数据模型、账号隔离、SGP/Riot、静默状态机、动画与双端发布回归测试
+pnpm examples       # 生成独立演示 SVG（不读取本地 data/）
+pnpm audit:release  # 发布前核查私人路径、账号名与疑似凭据
 ```
 
-仓库包含压缩素材，首次运行无需联网下载。`pnpm assets`更新英雄目录，`pnpm assets:icons`需FFmpeg。来源与哈希在`assets/`的来源文件中。
+## 许可
 
-设计研究和取舍见[设计记录](docs/design-study.md)。样式用实际页面与窄屏截图检查；测试通过不代替视觉验收。
-
-## 致谢与许可
-
-主要构图参考[osu-stats-signature](https://github.com/solstice23/osu-stats-signature)，并研究了[Steam Card](https://github.com/yuyinws/steam-card)、[EnkaCard](https://github.com/DEViantUA/EnkaCard)、[Streak Stats](https://github.com/DenverCoder1/github-readme-streak-stats)和[yumu-image](https://github.com/yumu-bot/yumu-image)的布局与组件组织，未引入其运行依赖。
-
-原创代码采用[MIT](LICENSE)。游戏美术和商标归Riot Games等权利方所有，字体保留OFL许可，均不因本仓库MIT许可而改变。详细来源与上游通知见[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本项目与Riot Games、腾讯无隶属或背书关系。
+原创代码采用 [MIT](LICENSE)。游戏美术、英雄图标与段位素材归 Riot Games 等权利方所有，字体遵循 OFL 许可，详情见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本项目与 Riot Games、腾讯无隶属或背书关系。

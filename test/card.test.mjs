@@ -4,9 +4,11 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import { normalizeHistory, normalizeRanked, statistics, validateSnapshot, mergeSnapshots, publicSnapshot, CardError, selectHistory } from '../src/model.mjs';
-import { parseCommandLine, parseLockfile, createLcuClient, selectClientProcess } from '../src/lcu.mjs';
+import { normalizeHistory, normalizeMatchV5History, normalizeRanked, statistics, validateSnapshot, mergeSnapshots, publicSnapshot, CardError, selectHistory } from '../src/model.mjs';
+import { parseCommandLine, parseLockfile, createLcuClient, selectClientProcess, fetchSgpByQueues } from '../src/lcu.mjs';
 import { collectSnapshot, saveSnapshot, readSnapshot } from '../src/collector.mjs';
+import { shouldSyncTransition } from '../src/watcher.mjs';
+import { collectRiotSnapshot, isRiotRegion } from '../src/riot.mjs';
 import { publishSnapshot } from '../src/publish.mjs';
 import { createCardServer } from '../src/server.mjs';
 import { renderCard } from '../src/render.mjs';
@@ -131,7 +133,7 @@ test('模式参数同步战绩与段位布局，娱乐模式不展示其他队�
   assert.ok(!hextech.includes('钻石 II') && !hextech.includes('黄金 IV'), '娱乐模式没有排位段位，不能借用其他队列');
   const solo = await (await fetch(`${base}/card.svg?queue=solo`)).text();
   assert.ok(solo.includes('单双排 · 0场'));
-  assert.ok(solo.includes('当前快照没有该模式对局'));
+  assert.ok(/data-stat="recent-win-rate"[^>]*>—/.test(solo));
   assert.ok(solo.includes('黄金 IV'));
   assert.ok(!solo.includes('钻石 II'));
   for (const [queue, present, absent] of [['solo', '黄金 IV', '钻石 II'], ['flex', '钻石 II', '黄金 IV'], ['hextech', '海克斯大乱斗', '黄金 IV']]) {
@@ -207,7 +209,7 @@ test('客户端图片不可用时按真实头像编号取图，保存后离线�
   assert.ok(renderCard(saved).includes(fixtureAvatar));
   const missing = fixture(); missing.profile.profileIconId = 42;
   const svg = renderCard(missing, { championIcons: { 103: fixtureAvatar } });
-  assert.ok(svg.includes('头像待补'));
+  assert.ok(!svg.includes('clip-path="url(#b-ava)"'));
   assert.ok(!svg.includes('左侧图片为近期常用英雄'));
 });
 
@@ -237,7 +239,7 @@ test('两套独立 HTTP 服务：认证写入、SVG 读回、失败保留和禁�
   const global = await service(t, { ...common, file: globalFile, region: '国外', syncToken: 'g'.repeat(32) });
   const waiting = await (await fetch(`${cn}/card.svg`)).text();
   assert.equal((await (await fetch(`${cn}/api/profile`)).json()).current.status, 'waiting');
-  assert.ok(waiting.includes('等待首次更新 · 尚无战绩资料')); assert.ok(!waiting.includes('2179'));
+  assert.ok(waiting.includes('等待首次更新')); assert.ok(!waiting.includes('2179'));
   assert.equal((await fetch(`${cn}/api/snapshot`, { method: 'PUT', body: JSON.stringify(data) })).status, 401);
   for (const [base, token] of [[cn, 'c'.repeat(32)], [global, 'g'.repeat(32)]]) {
     assert.equal((await fetch(`${base}/api/snapshot`, { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(data) })).status, 200);
@@ -264,14 +266,26 @@ test('两套独立 HTTP 服务：认证写入、SVG 读回、失败保留和禁�
   assert.equal(await (await fetch(`${global}/card.svg?motion=static`)).text(), originalSvg, '尚未接收更新的另一端继续独立展示自己的资料');
 });
 
-test('逐帧模式包含24个独立帧并尊重减少动画；静态模式完全去掉动画', () => {
-  const animated = renderCard(fixture(), { motion: 'frames' });
-  assert.equal((animated.match(/class="film /g) || []).length, 24);
-  assert.match(animated, /steps\(1,end\)/);
+test('s23 六边形能力卡输出4层圆角六边形雷达、内联头像与顺时针6角依次动效，静态模式去除动画', () => {
+  const data = fixture(); data.assets.profileIcon = fixtureAvatar;
+  const hexDark = renderCard(data, { style: 'hex', theme: 'dark', motion: 'subtle' });
+  assert.ok(hexDark.includes('data-style="hex"'));
+  assert.ok(hexDark.includes('class="hex-stroke"'));
+  assert.equal((hexDark.match(/class="hex-dot"/g) || []).length, 6);
+  assert.ok(hexDark.includes(fixtureAvatar));
+  assert.ok(hexDark.includes('胜率') && hexDark.includes('KDA') && hexDark.includes('生存'));
+  const hexStatic = renderCard(data, { style: 'hex', theme: 'light', motion: 'static' });
+  assert.doesNotMatch(hexStatic, /@keyframes|<script|<animate/);
+  assert.ok(hexStatic.includes('data-style="hex"'));
+});
+
+test('柔光动效使用平滑扫光并尊重减少动画；静态模式完全去掉动画', () => {
+  const animated = renderCard(fixture(), { motion: 'subtle', theme: 'light' });
+  assert.match(animated, /class="glass-sheen"/);
   assert.match(animated, /prefers-reduced-motion:reduce/);
+  assert.doesNotMatch(animated, /steps\(1,end\)/);
   const still = renderCard(fixture(), { motion: 'static' });
-  assert.doesNotMatch(still, /@keyframes|class="film |class="mote|<script|<animate/);
-  assert.equal(renderCard(fixture(), { motion: 'subtle' }).includes('class="film '), false);
+  assert.doesNotMatch(still, /@keyframes|class="glass-sheen"|class="glass-aura"|<script|<animate/);
 });
 
 test('默认模式不连接游戏客户端，预览与刷新只读已有快照', async t => {
@@ -297,6 +311,148 @@ test('SVG 转义玩家文本，四种外观都保持独立图片和明确数据�
     assert.ok(svg.includes('最近同步'));
     assert.doesNotMatch(svg, /(?:href=["']|url\(["']?)https?:\/\//);
     assert.ok(svg.includes('xmlns="http://www.w3.org/2000/svg"'));
-    assert.ok(svg.includes(layout === 'wide' ? 'viewBox="0 0 550 320"' : 'viewBox="0 0 400 120"'));
+    assert.ok(svg.includes(layout === 'wide' ? 'viewBox="0 0 640 350"' : 'viewBox="0 0 420 120"'));
   }
+});
+
+test('国服 SGP 按队列优先拉取单双/灵活各最新 20 局并去重，且支持客户端背景皮肤；失败时无感回退 LCU', async () => {
+  const requestedTags = [];
+  const mergedSgp = await fetchSgpByQueues('HN1', owner.puuid, 'memory-only-jwt', {
+    perQueue: 20,
+    request: async url => {
+      const parsed = new URL(url);
+      const tag = parsed.searchParams.get('tag') || '';
+      requestedTags.push(tag);
+      const qid = tag === 'q_420' ? 420 : tag === 'q_440' ? 440 : tag === 'q_2400' ? 2400 : 450;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          games: [{
+            json: {
+              gameId: qid * 10 + 1,
+              gameMode: qid === 2400 ? 'KIWI' : qid === 450 ? 'ARAM' : 'CLASSIC',
+              gameType: 'MATCHED_GAME',
+              queueId: qid,
+              gameDuration: 1500,
+              gameEndTimestamp: Date.parse('2026-11-10T07:00:00.000Z'),
+              participants: [{ puuid: owner.puuid, championId: 103, win: true, kills: 8, deaths: 4, assists: 10 }]
+            }
+          }]
+        })
+      };
+    }
+  });
+  assert.deepEqual(requestedTags, ['q_420', 'q_440', 'q_2400', 'q_450', '']);
+  assert.equal(mergedSgp.length, 4);
+
+  const baseOptions = {
+    expectedPlayer: { name: owner.gameName, tag: owner.tagLine },
+    discover: async () => ({ region: 'HN1' }),
+    now: () => timestamp,
+    makeClient: () => async endpoint => {
+      if (endpoint === '/lol-summoner/v1/current-summoner') return owner;
+      if (endpoint === '/lol-summoner/v1/current-summoner/summoner-profile') return { backgroundSkinId: 103027 };
+      if (endpoint === '/lol-game-data/assets/v1/champion-splashes/103/103027.jpg') return fixtureAvatar;
+      if (endpoint === '/lol-ranked/v1/current-ranked-stats') return { queueMap: {} };
+      if (endpoint === '/lol-league-session/v1/league-session-token') return 'memory-only-jwt';
+      if (endpoint.includes('/matches?')) return { games: { games: [game()] } };
+      throw new Error('unavailable');
+    }
+  };
+  const viaSgp = await collectSnapshot({ ...baseOptions, fetchSgp: async () => mergedSgp });
+  assert.equal(viaSgp.history.games.length, 4);
+  assert.equal(selectHistory(viaSgp.history.games, 'solo').games.length, 1);
+  assert.equal(selectHistory(viaSgp.history.games, 'flex').games.length, 1);
+  assert.equal(viaSgp.profile.backgroundSkinId, 103027);
+  assert.equal(viaSgp.assets.backgroundArt, fixtureAvatar);
+  assert.ok(!JSON.stringify(viaSgp).includes('memory-only-jwt'));
+
+  const fallback = await collectSnapshot({ ...baseOptions, fetchSgp: async () => { throw new Error('sgp down'); } });
+  assert.equal(fallback.history.games.length, 1);
+  assert.equal(normalizeMatchV5History(null, owner.puuid).status, 'unavailable');
+});
+
+test('静默推流状态机只在首次上线与对局结算时触发，不重复刷推', () => {
+  assert.equal(shouldSyncTransition(null, 'Lobby'), true);
+  assert.equal(shouldSyncTransition(null, 'InProgress'), false);
+  assert.equal(shouldSyncTransition('Lobby', 'Lobby'), false);
+  assert.equal(shouldSyncTransition('InProgress', 'EndOfGame'), true);
+  assert.equal(shouldSyncTransition('WaitingForStats', 'Lobby'), true);
+  assert.equal(shouldSyncTransition('EndOfGame', 'Lobby'), false);
+});
+
+test('海外 Riot 官方 API 自动采集与国服边界隔离，密钥绝不落盘', async t => {
+  assert.equal(isRiotRegion('KR'), true);
+  assert.equal(isRiotRegion('HN1'), false);
+  await assert.rejects(collectRiotSnapshot({ player: { name: '测试', tag: '1', region: 'HN1' }, apiKey: 'RGAPI-fixture' }), { code: 'RIOT_REGION_UNSUPPORTED' });
+
+  const secretKey = 'RGAPI-secret-fixture-key';
+  const mockRequest = async (url, init) => {
+    assert.equal(init.headers['X-Riot-Token'], secretKey);
+    if (url.includes('/accounts/by-riot-id/')) return { ok: true, status: 200, json: async () => ({ puuid: 'riot-puuid-1', gameName: 'Faker', tagLine: 'KR1' }) };
+    if (url.includes('/summoners/by-puuid/')) return { ok: true, status: 200, json: async () => ({ summonerLevel: 512, profileIconId: 29 }) };
+    if (url.includes('/league/v4/entries/')) return { ok: true, status: 200, json: async () => ([{ queueType: 'RANKED_SOLO_5x5', tier: 'CHALLENGER', rank: 'I', leaguePoints: 1200, wins: 80, losses: 50 }]) };
+    if (url.includes('/ids?')) return { ok: true, status: 200, json: async () => (['KR_1']) };
+    if (url.includes('/matches/KR_1')) return { ok: true, status: 200, json: async () => ({ metadata: { matchId: 'KR_1' }, info: { gameId: 9001, gameMode: 'CLASSIC', gameType: 'MATCHED_GAME', queueId: 420, gameDuration: 1800, gameEndTimestamp: Date.parse('2026-11-10T07:30:00.000Z'), participants: [{ puuid: 'riot-puuid-1', championId: 103, win: true, kills: 10, deaths: 2, assists: 8 }] } }) };
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const snap = await collectRiotSnapshot({ player: { name: 'Faker', tag: 'KR1', region: 'KR' }, apiKey: secretKey, request: mockRequest, resolveProfileIcon: async () => fixtureAvatar, now: () => timestamp });
+  assert.equal(snap.ranked.solo.tier, 'CHALLENGER');
+  assert.equal(snap.ranked.solo.division, 'I');
+  assert.equal(snap.history.games.length, 1);
+  assert.ok(!JSON.stringify(snap).includes(secretKey));
+
+  const directory = await sandbox(t);
+  const krBase = await service(t, { file: path.join(directory, 'kr.json'), player: { name: 'Faker', tag: 'KR1', region: 'KR' }, riotApiKey: secretKey, collectRiot: async () => snap, publish: async () => [] });
+  const krProfile = await (await fetch(`${krBase}/api/profile`)).json();
+  assert.equal(krProfile.dataSource.automatic, true);
+  assert.equal(krProfile.dataSource.mode, 'riot-api');
+
+  const cnBase = await service(t, { file: path.join(directory, 'cn.json'), player: { name: '测试', tag: '1', region: 'HN1' }, riotApiKey: secretKey });
+  const cnProfile = await (await fetch(`${cnBase}/api/profile`)).json();
+  assert.equal(cnProfile.dataSource.automatic, false);
+});
+
+test('POST 与 PUT /api/snapshot 均支持真实推送、返回安全错误码，且 /card.svg 允许跨站嵌入', async t => {
+  const directory = await sandbox(t);
+  const token = 'p'.repeat(32);
+  const file = path.join(directory, 'post-sync.json');
+  const base = await service(t, { file, syncToken: token, region: '国内' });
+  const initial = { ...fixture(), syncedAt: '2026-11-10T08:00:00.000Z' };
+
+  // publishSnapshot 默认以 POST 推送，支持本机回环实测
+  const firstPush = await publishSnapshot(initial, {
+    targets: [{ name: '国内', url: `${base}/api/snapshot`, tokenEnv: 'LOL_POST_TOKEN' }],
+    env: { LOL_POST_TOKEN: token }
+  });
+  assert.deepEqual(firstPush, [{ name: '国内', ok: true, code: 'SYNCED' }]);
+
+  // 旧快照应透出 STALE_SNAPSHOT 而不是泛化的 HTTP_422，且绝不泄露地址或 Token
+  const stalePush = await publishSnapshot({ ...fixture(), syncedAt: '2026-11-10T07:00:00.000Z' }, {
+    targets: [{ name: '国内', url: `${base}/api/snapshot`, tokenEnv: 'LOL_POST_TOKEN' }],
+    env: { LOL_POST_TOKEN: token }
+  });
+  assert.deepEqual(stalePush, [{ name: '国内', ok: false, code: 'STALE_SNAPSHOT' }]);
+  assert.ok(!JSON.stringify(stalePush).includes(token));
+  assert.ok(!JSON.stringify(stalePush).includes('127.0.0.1'));
+
+  // 非法 JSON 返回 400，超限请求体返回 413
+  const badJson = await fetch(`${base}/api/snapshot`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: '{bad' });
+  assert.equal(badJson.status, 400);
+  const tooLarge = await fetch(`${base}/api/snapshot`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: 'x'.repeat(1600 * 1024 + 16) });
+  assert.equal(tooLarge.status, 413);
+
+  // /card.svg 带跨站嵌入头，且 radius=0 支持直角满铺（无外框圆角留白）
+  const svgRes = await fetch(`${base}/card.svg?layout=wide&style=hex&theme=dark&queue=ranked&radius=0`);
+  assert.equal(svgRes.status, 200);
+  assert.equal(svgRes.headers.get('access-control-allow-origin'), '*');
+  assert.equal(svgRes.headers.get('cross-origin-resource-policy'), 'cross-origin');
+  const fullBleedSvg = await svgRes.text();
+  assert.ok(fullBleedSvg.includes('data-queue="ranked"'));
+  assert.match(fullBleedSvg, /-outer"><rect width="640" height="350" rx="0"\/><\/clipPath>/);
+  assert.ok(!fullBleedSvg.includes('rx="19.25"'));
+  const defaultSvg = await (await fetch(`${base}/card.svg?layout=wide&style=hex&theme=dark`)).text();
+  assert.match(defaultSvg, /-outer"><rect width="640" height="350" rx="20"\/><\/clipPath>/);
+  assert.ok(defaultSvg.includes('rx="19.25"'));
 });

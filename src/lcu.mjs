@@ -6,7 +6,56 @@ import path from 'node:path';
 import { CardError } from './model.mjs';
 
 const run = promisify(execFile);
-const allowed = /^\/(?:lol-summoner\/v1\/current-summoner(?:\/summoner-profile)?|lol-regalia\/v2\/current-summoner\/regalia|lol-challenges\/v1\/summary-player-data\/local-player|lol-ranked\/v1\/current-ranked-stats|riotclient\/region-locale|lol-match-history\/v1\/products\/lol\/[A-Za-z0-9_-]+\/matches\?begIndex=0&endIndex=19|lol-game-data\/assets\/v1\/(?:profile-icons|champion-icons)\/\d+\.(?:jpg|png))$/;
+const allowed = /^\/(?:lol-summoner\/v1\/current-summoner(?:\/summoner-profile)?|lol-champions\/v1\/inventories\/\d+\/skins-minimal|lol-regalia\/v2\/current-summoner\/regalia|lol-challenges\/v1\/summary-player-data\/local-player|lol-ranked\/v1\/current-ranked-stats|lol-gameflow\/v1\/gameflow-phase|lol-league-session\/v1\/league-session-token|riotclient\/region-locale|lol-match-history\/v1\/products\/lol\/[A-Za-z0-9_-]+\/matches\?begIndex=0&endIndex=19|lol-game-data\/assets\/v1\/(?:profile-icons\/\d+\.(?:jpg|png)|champion-icons\/\d+\.(?:jpg|png)|champion-splashes\/\d+\/\d+\.(?:jpg|png)))$/;
+
+const SGP_HOSTS = {
+  HN1: 'https://hn1-k8s-sgp.lol.qq.com:21019',
+  HN10: 'https://hn10-k8s-sgp.lol.qq.com:21019',
+  TJ100: 'https://tj100-sgp.lol.qq.com:21019',
+  TJ101: 'https://tj101-sgp.lol.qq.com:21019',
+  BGP2: 'https://bgp2-k8s-sgp.lol.qq.com:21019',
+  GZX1: 'https://gzx1-sgp.lol.qq.com:21019',
+  NJ100: 'https://nj100-sgp.lol.qq.com:21019',
+  GZ100: 'https://gz100-sgp.lol.qq.com:21019',
+  CQ100: 'https://cq100-sgp.lol.qq.com:21019'
+};
+
+// 令牌仅在当前进程内存中使用，用于只读拉取本人多队列历史，绝不落盘或打印。
+export async function fetchSgpMatches(region, puuid, token, { count = 20, tag = '', request = fetch } = {}) {
+  const host = SGP_HOSTS[String(region || '').toUpperCase()];
+  if (!host || !puuid || typeof token !== 'string' || !token) return null;
+  const query = new URLSearchParams({ startIndex: '0', count: String(Math.min(100, Math.max(1, count))) });
+  if (tag) query.set('tag', tag);
+  const url = `${host}/match-history-query/v1/products/lol/player/${encodeURIComponent(puuid)}/SUMMARY?${query}`;
+  const response = await request(url, {
+    method: 'GET',
+    redirect: 'error',
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) return null;
+  const data = await response.json();
+  return Array.isArray(data?.games) ? data.games : null;
+}
+
+// 优先按队列分别拉取最新 20 场（单双排、灵活排位优先，再补大乱斗与综合近期），避免单一娱乐模式淹没排位记录。
+export async function fetchSgpByQueues(region, puuid, token, { perQueue = 20, tags = ['q_420', 'q_440', 'q_2400', 'q_450', ''], request = fetch } = {}) {
+  const settled = await Promise.allSettled(
+    tags.map(tag => fetchSgpMatches(region, puuid, token, { count: perQueue, tag, request }))
+  );
+  const merged = [];
+  const seen = new Set();
+  for (const item of settled) {
+    if (item.status !== 'fulfilled' || !Array.isArray(item.value)) continue;
+    for (const entry of item.value) {
+      const id = String(entry?.json?.gameId ?? entry?.info?.gameId ?? entry?.metadata?.matchId ?? '');
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      merged.push(entry);
+    }
+  }
+  return merged.length ? merged : null;
+}
 
 export function parseLockfile(content) {
   const fields = content.trim().split(':');
@@ -69,9 +118,10 @@ export function createLcuClient(connection) {
         headers: { Authorization: `Basic ${Buffer.from(`riot:${connection.password}`).toString('base64')}`, Accept: binary ? 'image/*' : 'application/json' }
       }, response => {
         const chunks = []; let size = 0;
+        const maxBytes = binary ? (endpoint.includes('/champion-splashes/') ? 512 * 1024 : 128 * 1024) : 6 * 1024 * 1024;
         response.on('data', chunk => {
           size += chunk.length;
-          if (size > (binary ? 128 * 1024 : 6 * 1024 * 1024)) { response.destroy(); reject(new CardError('LCU_RESPONSE_TOO_LARGE', '客户端返回的数据过大，本次未保存。')); return; }
+          if (size > maxBytes) { response.destroy(); reject(new CardError('LCU_RESPONSE_TOO_LARGE', '客户端返回的数据过大，本次未保存。')); return; }
           chunks.push(chunk);
         });
         response.on('error', () => reject(new CardError('LCU_RESPONSE_ERROR', '客户端响应中断，请稍后重新同步。')));
