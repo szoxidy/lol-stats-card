@@ -13,14 +13,30 @@ import { isRiotRegion, collectRiotSnapshot } from './riot.mjs';
 const files = new Map([['/', ['public/index.html', 'text/html; charset=utf-8']], ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']], ['/style.css', ['public/style.css', 'text/css; charset=utf-8']]]);
 const safeError = error => error instanceof CardError ? { code: error.code, message: error.message } : { code: 'REQUEST_FAILED', message: '操作未完成，已有数据已保留。' };
 
-const configuredPlayer = await readPlayerConfig();
-const roundedFont = `data:font/woff2;base64,${(await readFile(path.join(root, 'assets/fonts/comfortaa-latin.woff2'))).toString('base64')}`;
-const championCatalog = JSON.parse(await readFile(path.join(root, 'assets/champions.json'), 'utf8'));
-const championNames = Object.fromEntries(Object.entries(championCatalog).map(([id, champion]) => [id, champion.title || champion.name]));
-const championKeys = new Set(Object.values(championCatalog).map(champion => champion.id));
-const championList = Object.values(championCatalog)
-  .map(({ id, name, title }) => ({ key: id, name, title }))
-  .sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
+let resourcesPromise;
+function loadResources() {
+  if (!resourcesPromise) {
+    resourcesPromise = (async () => {
+      const [configuredPlayer, fontBytes, catalogText] = await Promise.all([
+        readPlayerConfig(),
+        readFile(path.join(root, 'assets/fonts/comfortaa-latin.woff2')),
+        readFile(path.join(root, 'assets/champions.json'), 'utf8'),
+      ]);
+      const championCatalog = JSON.parse(catalogText);
+      return {
+        configuredPlayer,
+        roundedFont: `data:font/woff2;base64,${fontBytes.toString('base64')}`,
+        championCatalog,
+        championNames: Object.fromEntries(Object.entries(championCatalog).map(([id, champion]) => [id, champion.title || champion.name])),
+        championKeys: new Set(Object.values(championCatalog).map(champion => champion.id)),
+        championList: Object.values(championCatalog)
+          .map(({ id, name, title }) => ({ key: id, name, title }))
+          .sort((a, b) => a.title.localeCompare(b.title, 'zh-CN')),
+      };
+    })().catch(error => { resourcesPromise = null; throw error; });
+  }
+  return resourcesPromise;
+}
 const artwork = new Map();
 async function loadPresetArt(selected) {
   if (!artwork.has(selected)) artwork.set(selected, (async () => {
@@ -31,7 +47,7 @@ async function loadPresetArt(selected) {
   })().catch(error => { artwork.delete(selected); throw error; }));
   return artwork.get(selected);
 }
-async function cardArtwork(name, saved) {
+async function cardArtwork(name, saved, championKeys) {
   if (!name || name === 'auto') {
     if (saved?.assets?.backgroundArt) return saved.assets.backgroundArt;
     return loadPresetArt('miss-fortune');
@@ -64,7 +80,7 @@ async function localIcon(filename, mime) {
   return iconFiles.get(filename);
 }
 
-async function cardIcons(snapshot, queue = 'all') {
+async function cardIcons(snapshot, championNames, queue = 'all') {
   const selection = selectHistory(snapshot?.history?.games || [], queue), games = selection.games.slice(0, 20);
   const ids = new Set([...statistics(games).champions.map(c => c.id), ...games.slice(0, 5).map(game => game.championId)]);
   const rankKeys = ['all', 'ranked'].includes(selection.id) ? ['solo', 'flex'] : ['solo', 'flex'].includes(selection.id) ? [selection.id] : [];
@@ -97,17 +113,17 @@ function createKvStore(url, token, key = 'lol-card:snapshot', request = fetch) {
   };
 }
 
-export function createCardHandler({ file, store, collect = collectSnapshot, collectRiot = collectRiotSnapshot, publish = publishSnapshot, syncToken = process.env.LOL_CARD_SYNC_TOKEN, riotApiKey = process.env.RIOT_API_KEY, localSync = process.env.LOL_CARD_ENABLE_LOCAL_SYNC === '1', player = configuredPlayer, region = process.env.LOL_CARD_REGION || '本地' } = {}) {
+export function createCardHandler({ file, store, collect = collectSnapshot, collectRiot = collectRiotSnapshot, publish = publishSnapshot, syncToken = process.env.LOL_CARD_SYNC_TOKEN, riotApiKey = process.env.RIOT_API_KEY, localSync = process.env.LOL_CARD_ENABLE_LOCAL_SYNC === '1', player, region = process.env.LOL_CARD_REGION || '本地' } = {}) {
   let busy = false;
   const kvUrl = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
   const kvToken = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
   const storage = store || (kvUrl && kvToken
     ? createKvStore(kvUrl, kvToken, process.env.LOL_CARD_KV_KEY || 'lol-card:snapshot')
     : { read: () => readSnapshot(file), write: snap => saveSnapshot(snap, file) });
-  const riotAuto = Boolean(riotApiKey && isRiotRegion(player?.region));
-  const dataSource = riotAuto
+  const resolvePlayer = async () => player || (await loadResources()).configuredPlayer;
+  const resolveDataSource = resolvedPlayer => (Boolean(riotApiKey && isRiotRegion(resolvedPlayer?.region))
     ? { mode: 'riot-api', status: 'ready', automatic: true }
-    : { mode: 'remote', status: 'not_configured', automatic: false };
+    : { mode: 'remote', status: 'not_configured', automatic: false });
   const current = () => storage.read();
   const persist = snap => storage.write(snap);
   const send = (res, status, body, type = 'application/json; charset=utf-8', extra = {}) => {
@@ -123,10 +139,11 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
         send(res, 200, await readFile(path.join(root, filename)), type, { 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'" }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/profile') {
-        send(res, 200, { current: publicSnapshot(await current()), player, region, dataSource }); return;
+        const resolvedPlayer = await resolvePlayer();
+        send(res, 200, { current: publicSnapshot(await current()), player: resolvedPlayer, region, dataSource: resolveDataSource(resolvedPlayer) }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/champions') {
-        const saved = await current();
+        const [saved, { championCatalog, championList }] = await Promise.all([current(), loadResources()]);
         const ownedSkins = (saved?.ownedSkins || [])
           .map(s => {
             const key = championCatalog[s.championId]?.id;
@@ -139,11 +156,12 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
         send(res, 200, { ok: true, region, hasData: Boolean(await current()), version: '0.1.0' }); return;
       }
       if (req.method === 'GET' && url.pathname === '/card.svg') {
-        const saved = await current();
+        const [saved, resources] = await Promise.all([current(), loadResources()]);
+        const resolvedPlayer = player || resources.configuredPlayer;
         const bgParam = url.searchParams.get('background') || 'auto';
         const styleParam = url.searchParams.get('style') || 'glass';
-        const [art, icons] = await Promise.all([cardArtwork(bgParam, saved), cardIcons(saved, url.searchParams.get('queue') || 'all')]);
-        const svg = renderCard(saved, { layout: url.searchParams.get('layout'), style: styleParam, theme: url.searchParams.get('theme'), queue: url.searchParams.get('queue') || 'all', radius: url.searchParams.get('radius'), player, art, background: bgParam, motion: url.searchParams.get('motion'), font: roundedFont, ...icons });
+        const [art, icons] = await Promise.all([cardArtwork(bgParam, saved, resources.championKeys), cardIcons(saved, resources.championNames, url.searchParams.get('queue') || 'all')]);
+        const svg = renderCard(saved, { layout: url.searchParams.get('layout'), style: styleParam, theme: url.searchParams.get('theme'), queue: url.searchParams.get('queue') || 'all', radius: url.searchParams.get('radius'), player: resolvedPlayer, art, background: bgParam, motion: url.searchParams.get('motion'), font: resources.roundedFont, ...icons });
         const tag = `"${createHash('sha256').update(svg).digest('hex').slice(0, 24)}"`;
         const headers = {
           ETag: tag,
@@ -203,7 +221,7 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
     } catch (error) { if (!res.headersSent) send(res, error instanceof CardError ? 422 : 500, safeError(error)); else res.end(); }
   };
 
-  return { handler, riotAuto, current, persist, collectRiot, publish, player, riotApiKey };
+  return { handler, resolvePlayer, current, persist, collectRiot, publish, riotApiKey };
 }
 
 export function createCardServer(options = {}) {
@@ -212,18 +230,21 @@ export function createCardServer(options = {}) {
   const server = http.createServer(ctx.handler);
   let busy = false;
 
-  if (ctx.riotAuto) {
+  if (ctx.riotApiKey) {
+    let timer = null;
     const refreshRiot = async () => {
       if (busy) return;
       busy = true;
       try {
-        const incoming = await ctx.collectRiot({ player: ctx.player, apiKey: ctx.riotApiKey });
+        const resolvedPlayer = await ctx.resolvePlayer();
+        if (!isRiotRegion(resolvedPlayer?.region)) return;
+        const incoming = await ctx.collectRiot({ player: resolvedPlayer, apiKey: ctx.riotApiKey });
         const saved = await ctx.persist(mergeSnapshots(await ctx.current(), incoming));
         await ctx.publish(saved).catch(() => []);
       } catch { /* 保留已有快照，下次周期再试 */ }
       finally { busy = false; }
     };
-    const timer = setInterval(refreshRiot, Math.max(60_000, riotIntervalMs));
+    timer = setInterval(refreshRiot, Math.max(60_000, riotIntervalMs));
     timer.unref();
     server.on('close', () => clearInterval(timer));
     refreshRiot();

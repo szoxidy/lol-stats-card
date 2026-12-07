@@ -1,13 +1,15 @@
 {
-  "version": 2,
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "public",
+  "regions": ["hkg1"],
   "functions": {
-    "api/index.mjs": {
+    "api/index.js": {
       "includeFiles": "{assets/**,config/player.example.json}"
     }
   },
   "rewrites": [
-    { "source": "/card.svg", "destination": "/api/index.mjs" },
-    { "source": "/health", "destination": "/api/index.mjs" },
-    { "source": "/api/(.*)", "destination": "/api/index.mjs" }
+    { "source": "/card.svg", "destination": "/api/index" },
+    { "source": "/health", "destination": "/api/index" },
+    { "source": "/api/(.*)", "destination": "/api/index" }
   ]
 }
