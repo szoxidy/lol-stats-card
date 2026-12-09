@@ -172,7 +172,9 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && files.has(url.pathname)) {
         const [filename, type] = files.get(url.pathname);
-        send(res, 200, await readFile(path.join(root, filename)), type, { 'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'" }); return;
+        const analytics = url.pathname === '/' ? ' https://stats.szoxidy.com' : '';
+        const policy = `default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'${analytics}; connect-src 'self'${analytics}; object-src 'none'; frame-ancestors 'none'`;
+        send(res, 200, await readFile(path.join(root, filename)), type, { 'Content-Security-Policy': policy }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/profile') {
         const resolvedPlayer = await resolvePlayer();
