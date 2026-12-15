@@ -60,9 +60,9 @@ async function cardArtwork(name, saved, championKeys) {
       if (artwork.size >= 28) artwork.delete(artwork.keys().next().value);
       artwork.set(cacheKey, (async () => {
         const response = await fetch(`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${encodeURIComponent(match[1])}_${match[2]}.jpg`, { redirect: 'error', signal: AbortSignal.timeout(15000) });
-        if (!response.ok) return null;
+        if (!response.ok) { artwork.delete(cacheKey); return null; }
         const bytes = Buffer.from(await response.arrayBuffer());
-        if (bytes.length > 420 * 1024 || bytes[0] !== 255 || bytes[1] !== 216) return null;
+        if (bytes.length > 420 * 1024 || bytes[0] !== 255 || bytes[1] !== 216) { artwork.delete(cacheKey); return null; }
         return `data:image/jpeg;base64,${bytes.toString('base64')}`;
       })().catch(() => { artwork.delete(cacheKey); return null; }));
     }
@@ -125,8 +125,15 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
     ? { mode: 'riot-api', status: 'ready', automatic: true }
     : { mode: 'remote', status: 'not_configured', automatic: false });
   const lookupCache = new Map();
+  const lookupPending = new Map();
   const lookupQuota = new Map();
-  const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const clientIp = req => {
+    const trusted = req.headers['x-vercel-forwarded-for'] || req.headers['cf-connecting-ip'] || req.headers['x-real-ip'];
+    if (trusted) return String(trusted).split(',')[0].trim();
+    if (req.socket?.remoteAddress) return String(req.socket.remoteAddress).trim();
+    const xff = req.headers['x-forwarded-for'];
+    return xff ? String(xff).split(',').at(-1).trim() : 'unknown';
+  };
   const resolvePublicLookup = async (req, url) => {
     const rawRegion = url.searchParams.get('region');
     const rawName = url.searchParams.get('name');
@@ -147,6 +154,10 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
     if (cached && cached.expiresAt > now) {
       return { snapshot: cached.snapshot, player: cached.snapshot.profile };
     }
+    if (lookupPending.has(cacheKey)) {
+      const snapshot = await lookupPending.get(cacheKey);
+      return { snapshot, player: snapshot.profile };
+    }
     const ip = clientIp(req);
     const windowMs = 5 * 60 * 1000;
     const recent = (lookupQuota.get(ip) || []).filter(ts => now - ts < windowMs);
@@ -155,17 +166,23 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
     if (lookupQuota.size >= 256) lookupQuota.delete(lookupQuota.keys().next().value);
     lookupQuota.set(ip, recent);
 
-    const snapshot = await collectRiot({ player: { name: gameName, tag: tagLine, region: platform }, apiKey: riotApiKey });
-    if (lookupCache.size >= 48) lookupCache.delete(lookupCache.keys().next().value);
-    lookupCache.set(cacheKey, { snapshot, expiresAt: now + lookupTtlMs });
+    const pending = collectRiot({ player: { name: gameName, tag: tagLine, region: platform }, apiKey: riotApiKey })
+      .then(snapshot => {
+        if (lookupCache.size >= 48) lookupCache.delete(lookupCache.keys().next().value);
+        lookupCache.set(cacheKey, { snapshot, expiresAt: Date.now() + lookupTtlMs });
+        return snapshot;
+      })
+      .finally(() => lookupPending.delete(cacheKey));
+    lookupPending.set(cacheKey, pending);
+    const snapshot = await pending;
     return { snapshot, player: snapshot.profile };
   };
   const current = () => storage.read();
   const persist = snap => storage.write(snap);
-  const send = (res, status, body, type = 'application/json; charset=utf-8', extra = {}) => {
+  const send = (res, status, body, type = 'application/json; charset=utf-8', extra = {}, headOnly = false) => {
     const content = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
     res.writeHead(status, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(content), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...extra });
-    res.end(content);
+    res.end(headOnly ? undefined : content);
   };
   const handler = async (req, res) => {
     try {
@@ -190,10 +207,10 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
           .filter(Boolean);
         send(res, 200, { ownedSkins, champions: championList }); return;
       }
-      if (req.method === 'GET' && url.pathname === '/health') {
-        send(res, 200, { ok: true, region, hasData: Boolean(await current()), publicLookup: Boolean(riotApiKey), version: '0.1.0' }); return;
+      if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/health') {
+        send(res, 200, { ok: true, region, hasData: Boolean(await current()), publicLookup: Boolean(riotApiKey), version: '0.1.0' }, 'application/json; charset=utf-8', {}, req.method === 'HEAD'); return;
       }
-      if (req.method === 'GET' && url.pathname === '/card.svg') {
+      if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/card.svg') {
         const lookup = await resolvePublicLookup(req, url);
         const [saved, resources] = await Promise.all([lookup ? Promise.resolve(lookup.snapshot) : current(), loadResources()]);
         const resolvedPlayer = lookup ? lookup.player : (player || resources.configuredPlayer);
@@ -207,11 +224,13 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
           'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
           'Access-Control-Allow-Origin': '*',
           'Cross-Origin-Resource-Policy': 'cross-origin',
+          'X-Content-Type-Options': 'nosniff',
+          'Referrer-Policy': 'no-referrer',
           'Content-Security-Policy': "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'",
           ...(url.searchParams.has('download') ? { 'Content-Disposition': 'attachment; filename="lol-card.svg"' } : {})
         };
         if (req.headers['if-none-match'] === tag) { res.writeHead(304, headers); res.end(); return; }
-        send(res, 200, svg, 'image/svg+xml; charset=utf-8', headers); return;
+        send(res, 200, svg, 'image/svg+xml; charset=utf-8', headers, req.method === 'HEAD'); return;
       }
       if (req.method === 'POST' && url.pathname === '/api/sync') {
         const host = req.headers.host || '';
@@ -260,20 +279,25 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
     } catch (error) { if (!res.headersSent) send(res, error instanceof CardError ? 422 : 500, safeError(error)); else res.end(); }
   };
 
-  return { handler, resolvePlayer, current, persist, collectRiot, publish, riotApiKey };
+  const tryAcquireLock = () => {
+    if (busy) return false;
+    busy = true;
+    return true;
+  };
+  const releaseLock = () => { busy = false; };
+
+  return { handler, resolvePlayer, current, persist, collectRiot, publish, riotApiKey, tryAcquireLock, releaseLock };
 }
 
 export function createCardServer(options = {}) {
   const { riotIntervalMs = Number(process.env.LOL_CARD_RIOT_INTERVAL_MS || 15 * 60 * 1000) } = options;
   const ctx = createCardHandler(options);
   const server = http.createServer(ctx.handler);
-  let busy = false;
 
   if (ctx.riotApiKey) {
     let timer = null;
     const refreshRiot = async () => {
-      if (busy) return;
-      busy = true;
+      if (!ctx.tryAcquireLock()) return;
       try {
         const resolvedPlayer = await ctx.resolvePlayer();
         if (!isRiotRegion(resolvedPlayer?.region)) return;
@@ -281,7 +305,7 @@ export function createCardServer(options = {}) {
         const saved = await ctx.persist(mergeSnapshots(await ctx.current(), incoming));
         await ctx.publish(saved).catch(() => []);
       } catch { /* 保留已有快照，下次周期再试 */ }
-      finally { busy = false; }
+      finally { ctx.releaseLock(); }
     };
     timer = setInterval(refreshRiot, Math.max(60_000, riotIntervalMs));
     timer.unref();
@@ -296,5 +320,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('LOL_CARD_PORT 必须是有效端口。');
   const server = createCardServer();
   server.on('error', () => { console.error('本地服务启动失败，请检查端口是否被占用。'); process.exitCode = 1; });
+  let shuttingDown = false;
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.on(sig, () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      server.close(() => process.exit(0));
+    });
+  }
   server.listen(port, host, () => console.log(`英雄联盟卡片预览：http://${host}:${port}`));
 }

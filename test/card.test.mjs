@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { normalizeHistory, normalizeMatchV5History, normalizeRanked, statistics, validateSnapshot, mergeSnapshots, publicSnapshot, CardError, selectHistory } from '../src/model.mjs';
 import { parseCommandLine, parseLockfile, createLcuClient, selectClientProcess, fetchSgpByQueues } from '../src/lcu.mjs';
 import { collectSnapshot, saveSnapshot, readSnapshot } from '../src/collector.mjs';
-import { shouldSyncTransition } from '../src/watcher.mjs';
+import { shouldSyncTransition, runWatcher } from '../src/watcher.mjs';
 import { collectRiotSnapshot, isRiotRegion } from '../src/riot.mjs';
 import { publishSnapshot } from '../src/publish.mjs';
 import { createCardServer } from '../src/server.mjs';
@@ -504,4 +504,94 @@ test('外服公开在线查询：命中缓存不重复拉取、不覆盖站长�
   assert.equal((await fetch(`${withKey}/card.svg?region=HN1&name=Test&tag=123`)).status, 422);
   const noKey = await service(t, { file, riotApiKey: '', collectRiot: mockRiot });
   assert.equal((await fetch(`${noKey}/card.svg?region=KR&name=Faker&tag=KR1`)).status, 422);
+});
+
+test('回归：watcher 不泄漏 AbortSignal 监听、Riot 拉局限并发且遇 429 中止、HEAD 与同 key 并发去重及 Vercel 首页 CSP', async t => {
+  // 1. watcher 多次轮询后不累积 abort 监听
+  const controller = new AbortController();
+  let polls = 0;
+  let addCount = 0;
+  let removeCount = 0;
+  const origAdd = controller.signal.addEventListener.bind(controller.signal);
+  const origRemove = controller.signal.removeEventListener.bind(controller.signal);
+  controller.signal.addEventListener = (...args) => { addCount += 1; return origAdd(...args); };
+  controller.signal.removeEventListener = (...args) => { removeCount += 1; return origRemove(...args); };
+  await runWatcher({
+    discover: async () => {
+      polls += 1;
+      if (polls >= 6) controller.abort();
+      throw new Error('offline');
+    },
+    idleMs: 1,
+    activeMs: 1,
+    signal: controller.signal
+  });
+  assert.ok(polls >= 6);
+  assert.equal(removeCount, addCount);
+
+  // 2. Riot 拉取对局并发上限 <= 5 且遇 429 显式抛 RIOT_RATE_LIMITED
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const ids = Array.from({ length: 12 }, (_, i) => `KR_${i + 1}`);
+  const limitedRequest = async url => {
+    if (url.includes('/accounts/by-riot-id/')) return { ok: true, status: 200, json: async () => ({ puuid: 'p1', gameName: 'Faker', tagLine: 'KR1' }) };
+    if (url.includes('/summoners/by-puuid/')) return { ok: true, status: 200, json: async () => ({ summonerLevel: 500, profileIconId: 29 }) };
+    if (url.includes('/league/v4/entries/')) return { ok: true, status: 200, json: async () => [] };
+    if (url.includes('/ids?')) return { ok: true, status: 200, json: async () => ids };
+    if (url.includes('/matches/KR_')) {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(r => setTimeout(r, 8));
+      inFlight -= 1;
+      return { ok: true, status: 200, json: async () => ({ metadata: { matchId: 'KR_1' }, info: { gameId: Math.random(), gameMode: 'CLASSIC', gameType: 'MATCHED_GAME', queueId: 420, gameDuration: 1800, gameEndTimestamp: Date.parse('2026-11-10T07:30:00.000Z'), participants: [{ puuid: 'p1', championId: 103, win: true, kills: 5, deaths: 1, assists: 5 }] } }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  await collectRiotSnapshot({ player: { name: 'Faker', tag: 'KR1', region: 'KR' }, apiKey: 'RGAPI-k', request: limitedRequest, resolveProfileIcon: async () => fixtureAvatar, now: () => timestamp });
+  assert.ok(maxInFlight <= 5, `expected concurrency <= 5, got ${maxInFlight}`);
+
+  await assert.rejects(
+    collectRiotSnapshot({
+      player: { name: 'Faker', tag: 'KR1', region: 'KR' },
+      apiKey: 'RGAPI-k',
+      resolveProfileIcon: async () => fixtureAvatar,
+      request: async url => {
+        if (url.includes('/matches/KR_2')) return { ok: false, status: 429, json: async () => ({}) };
+        return limitedRequest(url);
+      }
+    }),
+    { code: 'RIOT_RATE_LIMITED' }
+  );
+
+  // 3. 同 key 并发公开查询合并、HEAD /health & /card.svg、vercel.json 首页 CSP
+  const directory = await sandbox(t);
+  const file = path.join(directory, 'dedup.json');
+  await saveSnapshot(fixture(), file);
+  let concurrentCalls = 0;
+  const slowRiot = async ({ player }) => {
+    concurrentCalls += 1;
+    await new Promise(r => setTimeout(r, 40));
+    const snap = fixture();
+    snap.profile = { name: player.name, tag: player.tag, level: 400, region: player.region, profileIconId: null };
+    return snap;
+  };
+  const base = await service(t, { file, riotApiKey: 'RGAPI-dedup', collectRiot: slowRiot, publish: async () => [] });
+  const [r1, r2] = await Promise.all([
+    fetch(`${base}/card.svg?region=KR&name=Chovy&tag=KR1`),
+    fetch(`${base}/card.svg?region=KR&name=Chovy&tag=KR1`)
+  ]);
+  assert.equal(r1.status, 200);
+  assert.equal(r2.status, 200);
+  assert.equal(concurrentCalls, 1);
+
+  const headHealth = await fetch(`${base}/health`, { method: 'HEAD' });
+  assert.equal(headHealth.status, 200);
+  assert.equal(await headHealth.text(), '');
+  const headCard = await fetch(`${base}/card.svg`, { method: 'HEAD' });
+  assert.equal(headCard.status, 200);
+  assert.equal(await headCard.text(), '');
+
+  const vercelConfig = JSON.parse(await readFile(path.resolve('vercel.json'), 'utf8'));
+  const rootHeaderRule = vercelConfig.headers?.find(h => h.source === '/');
+  assert.ok(rootHeaderRule?.headers?.some(h => h.key === 'Content-Security-Policy' && h.value.includes('https://stats.szoxidy.com')));
 });

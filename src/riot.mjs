@@ -53,6 +53,11 @@ export async function collectRiotSnapshot({
     getJson(`${idsBase}?start=0&count=${perQueue}`)
   ]);
 
+  const isFatalRiotError = err => err instanceof CardError && (err.code === 'RIOT_API_UNAUTHORIZED' || err.code === 'RIOT_RATE_LIMITED');
+  for (const res of [rankedRes, soloIdsRes, flexIdsRes, generalIdsRes]) {
+    if (res.status === 'rejected' && isFatalRiotError(res.reason)) throw res.reason;
+  }
+
   const seenIds = new Set();
   for (const res of [soloIdsRes, flexIdsRes, generalIdsRes]) {
     if (res.status === 'fulfilled' && Array.isArray(res.value)) {
@@ -62,8 +67,24 @@ export async function collectRiotSnapshot({
   const matchIds = seenIds.size ? [...seenIds] : null;
   let matches = null;
   if (matchIds) {
-    const settled = await Promise.allSettled(matchIds.map(id => getJson(`https://${regional}.api.riotgames.com/lol/match/v5/matches/${encodeURIComponent(id)}`)));
-    matches = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
+    // 限制并发以贴合 Riot 20 req/s 突发配额；遇到鉴权或限流错误直接中止，不写入残缺战绩。
+    const concurrency = 5;
+    const collected = [];
+    let cursor = 0;
+    let fatalError = null;
+    const worker = async () => {
+      while (cursor < matchIds.length && !fatalError) {
+        const id = matchIds[cursor++];
+        try {
+          collected.push(await getJson(`https://${regional}.api.riotgames.com/lol/match/v5/matches/${encodeURIComponent(id)}`));
+        } catch (error) {
+          if (isFatalRiotError(error)) { fatalError = error; return; }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, matchIds.length) }, worker));
+    if (fatalError) throw fatalError;
+    matches = collected;
   }
 
   let catalog = {};

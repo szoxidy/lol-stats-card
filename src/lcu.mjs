@@ -139,8 +139,8 @@ export function createLcuClient(connection) {
           }
         });
       });
-      req.setTimeout(7000, () => req.destroy());
-      req.on('error', () => reject(new CardError('LCU_CONNECTION_FAILED', '连接本机客户端失败，请确认已完成登录。')));
+      req.setTimeout(7000, () => req.destroy(new CardError('LCU_TIMEOUT', '连接本机客户端超时，请稍后重试。')));
+      req.on('error', error => reject(error instanceof CardError ? error : new CardError('LCU_CONNECTION_FAILED', '连接本机客户端失败，请确认已完成登录。')));
       req.end();
     });
   };
