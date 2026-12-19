@@ -177,8 +177,21 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
     const snapshot = await pending;
     return { snapshot, player: snapshot.profile };
   };
-  const current = () => storage.read();
-  const persist = snap => storage.write(snap);
+  let snapshotCache = null;
+  const renderedCards = new Map();
+  const current = async () => {
+    const now = Date.now();
+    if (snapshotCache && snapshotCache.expiresAt > now) return snapshotCache.value;
+    const value = await storage.read();
+    snapshotCache = { value, expiresAt: now + 30_000 };
+    return value;
+  };
+  const persist = async snap => {
+    const saved = await storage.write(snap);
+    snapshotCache = { value: saved, expiresAt: Date.now() + 30_000 };
+    renderedCards.clear();
+    return saved;
+  };
   const send = (res, status, body, type = 'application/json; charset=utf-8', extra = {}, headOnly = false) => {
     const content = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
     res.writeHead(status, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(content), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...extra });
@@ -216,12 +229,29 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
         const resolvedPlayer = lookup ? lookup.player : (player || resources.configuredPlayer);
         const bgParam = url.searchParams.get('background') || 'auto';
         const styleParam = url.searchParams.get('style') || 'glass';
-        const [art, icons] = await Promise.all([cardArtwork(bgParam, saved, resources.championKeys), cardIcons(saved, resources.championNames, url.searchParams.get('queue') || 'all')]);
-        const svg = renderCard(saved, { layout: url.searchParams.get('layout'), style: styleParam, theme: url.searchParams.get('theme'), queue: url.searchParams.get('queue') || 'all', radius: url.searchParams.get('radius'), player: resolvedPlayer, art, background: bgParam, motion: url.searchParams.get('motion'), font: resources.roundedFont, ...icons });
-        const tag = `"${createHash('sha256').update(svg).digest('hex').slice(0, 24)}"`;
+        const queueParam = url.searchParams.get('queue') || 'all';
+        const layoutParam = url.searchParams.get('layout') || '';
+        const themeParam = url.searchParams.get('theme') || '';
+        const radiusParam = url.searchParams.get('radius') || '';
+        const motionParam = url.searchParams.get('motion') || '';
+        const renderKey = !lookup
+          ? `${saved?.syncedAt || 'empty'}|${layoutParam}|${styleParam}|${themeParam}|${queueParam}|${radiusParam}|${bgParam}|${motionParam}`
+          : null;
+        let cachedCard = renderKey ? renderedCards.get(renderKey) : null;
+        if (!cachedCard) {
+          const [art, icons] = await Promise.all([cardArtwork(bgParam, saved, resources.championKeys), cardIcons(saved, resources.championNames, queueParam)]);
+          const svg = renderCard(saved, { layout: url.searchParams.get('layout'), style: styleParam, theme: url.searchParams.get('theme'), queue: queueParam, radius: url.searchParams.get('radius'), player: resolvedPlayer, art, background: bgParam, motion: url.searchParams.get('motion'), font: resources.roundedFont, ...icons });
+          const tag = `"${createHash('sha256').update(svg).digest('hex').slice(0, 24)}"`;
+          cachedCard = { svg, tag };
+          if (renderKey) {
+            if (renderedCards.size >= 16) renderedCards.delete(renderedCards.keys().next().value);
+            renderedCards.set(renderKey, cachedCard);
+          }
+        }
+        const { svg, tag } = cachedCard;
         const headers = {
           ETag: tag,
-          'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+          'Cache-Control': 'public, max-age=300, stale-while-revalidate=86400',
           'Access-Control-Allow-Origin': '*',
           'Cross-Origin-Resource-Policy': 'cross-origin',
           'X-Content-Type-Options': 'nosniff',

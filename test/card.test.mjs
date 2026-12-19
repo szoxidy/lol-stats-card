@@ -254,7 +254,7 @@ test('两套独立 HTTP 服务：认证写入、SVG 读回、失败保留和禁�
   assert.ok(!JSON.stringify(await (await fetch(`${cn}/api/profile`)).json()).includes(data.accountKey));
   const imageResponse = await fetch(`${cn}/card.svg?motion=static`);
   const originalSvg = await imageResponse.text();
-  assert.match(imageResponse.headers.get('cache-control'), /max-age=60/);
+  assert.match(imageResponse.headers.get('cache-control'), /max-age=300/);
   assert.equal((await fetch(`${cn}/card.svg?motion=static`, { headers: { 'If-None-Match': imageResponse.headers.get('etag') } })).status, 304);
   const refreshed = structuredClone(data);
   refreshed.syncedAt = refreshed.history.updatedAt = '2026-11-10T08:01:00.000Z';
