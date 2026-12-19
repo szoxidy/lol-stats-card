@@ -99,6 +99,19 @@ powershell -ExecutionPolicy Bypass -File scripts/install-sync-task.ps1 -Uninstal
 
 如需手动测试单次本机采集，仍可使用 `pnpm probe:client` / `pnpm sync:client`。
 
+### 可选的图片压缩
+
+采集机安装 `cwebp` 或支持 libwebp 的 FFmpeg 后，采集时会尝试把头像和背景转为 WebP。可以通过 `LOL_CARD_FFMPEG` 指定 FFmpeg 路径。仅在输出更小时采用，缺少编码器或转换失败时沿用原图。展示服务可直接读取这些快照，按需获取的 `champ:*` 原画会在服务端首次缓存前尝试压缩。
+
+已有快照可以先预览节省的字节数，再写入本地文件。默认读取 `LOL_CARD_DATA_DIR` 下的 `profile.json`，也可用 `--file` 指定文件。
+
+```bash
+node scripts/optimize-snapshot.mjs --dry-run
+node scripts/optimize-snapshot.mjs --file ./data/profile.json --apply
+```
+
+默认只预览。写入时只替换头像与背景，保留战绩和同步时间。更新远端展示需要另行推送快照。
+
 ---
 
 ## 国内与海外双端独立展示
@@ -106,7 +119,7 @@ powershell -ExecutionPolicy Bypass -File scripts/install-sync-task.ps1 -Uninstal
 `src/publish.mjs` 并发向多端展示服务推送同一份白名单快照；各端独立保存与渲染，一端失败不影响另一端，访客加载图片不触发上游请求也不跨境回源。
 
 - `PUT /api/snapshot`：Bearer 鉴权写入（Token 至少 32 字符），拒绝错误账号与更旧快照。
-- `GET /card.svg`：支持 `ETag` / `304` 与短期缓存。
+- `GET /card.svg`：按 `Accept-Encoding` 返回 Brotli、gzip 或原文，支持 `ETag` / `304`。反向代理应保留 `Vary: Accept-Encoding`。
 - `GET /health`：检查服务状态与快照就绪情况。
 - Docker 与反向代理模板位于 `deploy/`。
 

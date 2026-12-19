@@ -1,27 +1,30 @@
 [
   {
-    "key": "ahri",
-    "source": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ahri_0.jpg",
-    "bytes": 158108
-  },
-  {
-    "key": "yasuo",
-    "source": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yasuo_0.jpg",
-    "bytes": 208959
-  },
-  {
-    "key": "jinx",
-    "source": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jinx_0.jpg",
-    "bytes": 161141
-  },
-  {
     "key": "miss-fortune",
     "source": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/MissFortune_16.jpg",
     "championId": 21,
     "skinId": 21016,
     "skinName": "武装战姬 厄运小姐",
-    "bytes": 115704,
-    "sha256": "3dcc38bed8eda2de010deb41dd3eff3397327288ca122d4b74323d41b6c41674",
+    "bytes": 40802,
+    "sha256": "43d66e1f1685e6e60e9446c870a54a728e0553196a23492ff840727a39fc8e68",
     "selectionSource": "user skin description; client association pending"
+  },
+  {
+    "key": "ahri",
+    "source": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Ahri_0.jpg",
+    "bytes": 30344,
+    "sha256": "4d684320a96832ba18f00a90854028f6d990231ed1487f4b0baca37dcd5155e8"
+  },
+  {
+    "key": "yasuo",
+    "source": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Yasuo_0.jpg",
+    "bytes": 42812,
+    "sha256": "296179da5e6d10e29f7abc3f9cb78d266b0126bb464ebabb776adec5913ce7fc"
+  },
+  {
+    "key": "jinx",
+    "source": "https://ddragon.leagueoflegends.com/cdn/img/champion/splash/Jinx_0.jpg",
+    "bytes": 28532,
+    "sha256": "417df2eef7c2688e1e047285f24c87ed2ab525a9ebaa661988be87135447c115"
   }
 ]

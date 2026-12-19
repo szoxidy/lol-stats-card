@@ -483,10 +483,12 @@ main {
   padding: 8px 10px 8px 12px;
   border-bottom: 1px solid var(--line);
   gap: 10px;
+  min-width: 0;
 }
 .embed-tabs {
   display: inline-flex;
   gap: 4px;
+  min-width: 0;
 }
 .embed-tabs button {
   border: 0;
@@ -496,7 +498,10 @@ main {
   font-weight: 600;
   padding: 5px 10px;
   border-radius: 7px;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
+.embed-bar .btn--copy { white-space: nowrap; flex: 0 0 auto; }
 .embed-tabs button[aria-selected="true"] {
   background: var(--surface-hover);
   color: var(--ink);
@@ -621,6 +626,10 @@ footer {
   .stage-panel, .controls-panel { padding: 16px; }
   .card-stage { min-height: 220px; padding: 16px 10px; }
   .lookup-fields { grid-template-columns: 1fr; }
+  .embed-bar { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  .embed-tabs { gap: 2px; flex: 1 1 auto; }
+  .embed-tabs button { padding-left: 7px; padding-right: 7px; font-size: 11px; }
+  .embed-bar .btn--copy { padding-left: 10px; padding-right: 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }

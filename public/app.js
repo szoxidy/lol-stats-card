@@ -29,6 +29,14 @@ function setStatus(message, error = false) {
   el.classList.toggle('error', error);
 }
 
+function resetCopyFeedback() {
+  window.clearTimeout(copyTimer);
+  copyTimer = null;
+  const button = $('#copy-embed');
+  button.textContent = '复制代码';
+  button.classList.remove('copied');
+}
+
 function buildCardUrl() {
   const [layout, style = 'glass'] = ui.layout.split(':');
   const params = new URLSearchParams({
@@ -60,6 +68,7 @@ function syncAmbient() {
 }
 
 function updateCard() {
+  resetCopyFeedback();
   const [layout] = ui.layout.split(':');
   const wide = layout === 'wide';
   const address = buildCardUrl();
@@ -205,6 +214,7 @@ $('#background').addEventListener('change', event => {
 });
 
 $$('[data-embed]').forEach(btn => btn.addEventListener('click', () => {
+  resetCopyFeedback();
   ui.embedFormat = btn.dataset.embed;
   $$('[data-embed]').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
   const embedText = formatEmbed(buildCardUrl());
@@ -253,6 +263,7 @@ $('#copy-embed').addEventListener('click', async () => {
     copyTimer = window.setTimeout(() => {
       btn.textContent = '复制代码';
       btn.classList.remove('copied');
+      copyTimer = null;
     }, 1800);
   } catch {
     setStatus('浏览器限制自动复制，请从下方代码块手动复制。', true);

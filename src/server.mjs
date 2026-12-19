@@ -1,4 +1,6 @@
 import http from 'node:http';
+import { isDeepStrictEqual, promisify } from 'node:util';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import path from 'node:path';
@@ -8,10 +10,49 @@ import { collectSnapshot, readSnapshot, saveSnapshot, root } from './collector.m
 import { renderCard } from './render.mjs';
 import { publishSnapshot } from './publish.mjs';
 import { readPlayerConfig } from './settings.mjs';
+import { optimizeImage } from './image.mjs';
 import { isRiotRegion, collectRiotSnapshot, RIOT_ROUTING } from './riot.mjs';
 
 const files = new Map([['/', ['public/index.html', 'text/html; charset=utf-8']], ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']], ['/style.css', ['public/style.css', 'text/css; charset=utf-8']], ['/riot.txt', ['public/riot.txt', 'text/plain; charset=utf-8']]]);
 const safeError = error => error instanceof CardError ? { code: error.code, message: error.message } : { code: 'REQUEST_FAILED', message: '操作未完成，已有数据已保留。' };
+
+const compressBr = promisify(brotliCompress);
+const compressGzip = promisify(gzip);
+
+function selectEncoding(header) {
+  if (!header) return 'identity';
+  const weights = new Map();
+  for (const item of header.toLowerCase().split(',')) {
+    const [name, parameter] = item.trim().split(/\s*;\s*/);
+    const weight = parameter === undefined ? 1 : Number(parameter.replace(/^q\s*=\s*/, ''));
+    weights.set(name, weight >= 0 && weight <= 1 ? weight : 0);
+  }
+  let best = null, quality = 0;
+  for (const name of ['br', 'gzip', 'identity']) {
+    const weight = weights.get(name) ?? (name === 'identity' ? 0 : weights.get('*') ?? 0);
+    if (weight > quality) {
+      best = name;
+      quality = weight;
+    }
+  }
+  if (best) return best;
+  return (weights.get('identity') ?? weights.get('*')) === 0 ? null : 'identity';
+}
+
+function cardBody(card, encoding) {
+  if (encoding === 'identity') return card.svg;
+  // 同一张卡片的并发请求复用压缩中的 Promise，失败后允许重试。
+  if (!card[encoding]) {
+    const compressed = encoding === 'br'
+      ? compressBr(card.svg, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } })
+      : compressGzip(card.svg, { level: 5 });
+    card[encoding] = compressed.catch(error => {
+      delete card[encoding];
+      throw error;
+    });
+  }
+  return card[encoding];
+}
 
 let resourcesPromise;
 function loadResources() {
@@ -63,7 +104,7 @@ async function cardArtwork(name, saved, championKeys) {
         if (!response.ok) { artwork.delete(cacheKey); return null; }
         const bytes = Buffer.from(await response.arrayBuffer());
         if (bytes.length > 420 * 1024 || bytes[0] !== 255 || bytes[1] !== 216) { artwork.delete(cacheKey); return null; }
-        return `data:image/jpeg;base64,${bytes.toString('base64')}`;
+        return optimizeImage(`data:image/jpeg;base64,${bytes.toString('base64')}`, 'backgroundArt');
       })().catch(() => { artwork.delete(cacheKey); return null; }));
     }
     const resolved = await artwork.get(cacheKey);
@@ -182,7 +223,11 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
   const current = async () => {
     const now = Date.now();
     if (snapshotCache && snapshotCache.expiresAt > now) return snapshotCache.value;
+    const previous = snapshotCache;
     const value = await storage.read();
+    if (snapshotCache !== previous) return snapshotCache.value;
+    // 离线优化只替换图片，保留原 syncedAt。
+    if (!isDeepStrictEqual(previous?.value, value)) renderedCards.clear();
     snapshotCache = { value, expiresAt: now + 30_000 };
     return value;
   };
@@ -208,7 +253,7 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
       }
       if (req.method === 'GET' && url.pathname === '/api/profile') {
         const resolvedPlayer = await resolvePlayer();
-        send(res, 200, { current: publicSnapshot(await current()), player: resolvedPlayer, region, dataSource: resolveDataSource(resolvedPlayer), publicLookup: Boolean(riotApiKey), riotRegions: Object.keys(RIOT_ROUTING) }); return;
+        send(res, 200, { current: publicSnapshot(await current(), { includeAssets: false }), player: resolvedPlayer, region, dataSource: resolveDataSource(resolvedPlayer), publicLookup: Boolean(riotApiKey), riotRegions: Object.keys(RIOT_ROUTING) }); return;
       }
       if (req.method === 'GET' && url.pathname === '/api/champions') {
         const [saved, { championCatalog, championList }] = await Promise.all([current(), loadResources()]);
@@ -224,6 +269,11 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
         send(res, 200, { ok: true, region, hasData: Boolean(await current()), publicLookup: Boolean(riotApiKey), version: '0.1.0' }, 'application/json; charset=utf-8', {}, req.method === 'HEAD'); return;
       }
       if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/card.svg') {
+        const encoding = selectEncoding(req.headers['accept-encoding']);
+        if (!encoding) {
+          send(res, 406, '', 'text/plain', { Vary: 'Accept-Encoding' });
+          return;
+        }
         const lookup = await resolvePublicLookup(req, url);
         const [saved, resources] = await Promise.all([lookup ? Promise.resolve(lookup.snapshot) : current(), loadResources()]);
         const resolvedPlayer = lookup ? lookup.player : (player || resources.configuredPlayer);
@@ -234,23 +284,34 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
         const themeParam = url.searchParams.get('theme') || '';
         const radiusParam = url.searchParams.get('radius') || '';
         const motionParam = url.searchParams.get('motion') || '';
-        const renderKey = !lookup
-          ? `${saved?.syncedAt || 'empty'}|${layoutParam}|${styleParam}|${themeParam}|${queueParam}|${radiusParam}|${bgParam}|${motionParam}`
+        const renderKey = !lookup && saved === snapshotCache?.value
+          ? JSON.stringify([layoutParam, styleParam, themeParam, queueParam, radiusParam, bgParam, motionParam])
           : null;
         let cachedCard = renderKey ? renderedCards.get(renderKey) : null;
         if (!cachedCard) {
           const [art, icons] = await Promise.all([cardArtwork(bgParam, saved, resources.championKeys), cardIcons(saved, resources.championNames, queueParam)]);
-          const svg = renderCard(saved, { layout: url.searchParams.get('layout'), style: styleParam, theme: url.searchParams.get('theme'), queue: queueParam, radius: url.searchParams.get('radius'), player: resolvedPlayer, art, background: bgParam, motion: url.searchParams.get('motion'), font: resources.roundedFont, ...icons });
-          const tag = `"${createHash('sha256').update(svg).digest('hex').slice(0, 24)}"`;
-          cachedCard = { svg, tag };
-          if (renderKey) {
-            if (renderedCards.size >= 16) renderedCards.delete(renderedCards.keys().next().value);
-            renderedCards.set(renderKey, cachedCard);
+          // 等待素材时，其他并发请求可能已生成相同的卡片。
+          const reusable = renderKey && saved === snapshotCache.value;
+          if (reusable) cachedCard = renderedCards.get(renderKey);
+          if (!cachedCard) {
+            const svg = renderCard(saved, {
+              layout: url.searchParams.get('layout'), style: styleParam, theme: url.searchParams.get('theme'),
+              queue: queueParam, radius: url.searchParams.get('radius'), player: resolvedPlayer,
+              art, background: bgParam, motion: url.searchParams.get('motion'), font: resources.roundedFont, ...icons
+            });
+            const tag = `W/"${createHash('sha256').update(svg).digest('hex').slice(0, 24)}"`;
+            cachedCard = { svg, tag };
+            if (reusable) {
+              if (renderedCards.size >= 16) renderedCards.delete(renderedCards.keys().next().value);
+              renderedCards.set(renderKey, cachedCard);
+            }
           }
         }
-        const { svg, tag } = cachedCard;
+        const { tag } = cachedCard;
         const headers = {
           ETag: tag,
+          Vary: 'Accept-Encoding',
+          ...(encoding === 'identity' ? {} : { 'Content-Encoding': encoding }),
           'Cache-Control': 'public, max-age=300, stale-while-revalidate=86400',
           'Access-Control-Allow-Origin': '*',
           'Cross-Origin-Resource-Policy': 'cross-origin',
@@ -259,8 +320,12 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
           'Content-Security-Policy': "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'",
           ...(url.searchParams.has('download') ? { 'Content-Disposition': 'attachment; filename="lol-card.svg"' } : {})
         };
-        if (req.headers['if-none-match'] === tag) { res.writeHead(304, headers); res.end(); return; }
-        send(res, 200, svg, 'image/svg+xml; charset=utf-8', headers, req.method === 'HEAD'); return;
+        const validators = req.headers['if-none-match']?.split(',').map(value => value.trim());
+        if (validators?.some(value => value === '*' || value === tag || value === tag.slice(2))) {
+          res.writeHead(304, headers); res.end(); return;
+        }
+        const body = await cardBody(cachedCard, encoding);
+        send(res, 200, body, 'image/svg+xml; charset=utf-8', headers, req.method === 'HEAD'); return;
       }
       if (req.method === 'POST' && url.pathname === '/api/sync') {
         const host = req.headers.host || '';

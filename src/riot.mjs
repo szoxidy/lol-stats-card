@@ -5,6 +5,7 @@ import { CardError, accountKey, normalizeRanked, normalizeMatchV5History, valida
 import { fetchProfileIcon, readSnapshot, saveSnapshot, root } from './collector.mjs';
 import { publishSnapshot } from './publish.mjs';
 import { readPlayerConfig } from './settings.mjs';
+import { optimizeImage } from './image.mjs';
 
 export const RIOT_ROUTING = {
   KR: 'asia', JP1: 'asia',
@@ -94,7 +95,7 @@ export async function collectRiotSnapshot({
   const profileIconId = Number.isInteger(summoner.profileIconId) ? summoner.profileIconId : null;
   let profileIcon = null;
   if (profileIconId !== null) {
-    try { profileIcon = await resolveProfileIcon(profileIconId); }
+    try { profileIcon = await optimizeImage(await resolveProfileIcon(profileIconId), 'profileIcon'); }
     catch { profileIcon = null; }
   }
 

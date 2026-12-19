@@ -1,6 +1,6 @@
 {
   "version": "16.22.1",
-  "fetchedAt": "2026-11-13T05:12:49.488Z",
+  "fetchedAt": "2026-12-19T15:03:18.538Z",
   "icons": [
     {
       "kind": "champion",
@@ -1217,64 +1217,22 @@
       "kind": "rank",
       "id": "bronze",
       "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-bronze.png",
-      "bytes": 18992,
-      "sha256": "e137fe79d12d12da38f32abec234c802eae74bef787e766b7d360f74af146054"
+      "bytes": 3910,
+      "sha256": "37407c0beb667d7828b69f65ec75f0572fc9e000d9d9e3bfb79dbc0ef8bcf6da"
     },
     {
       "kind": "rank",
       "id": "challenger",
       "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-challenger.png",
-      "bytes": 27180,
-      "sha256": "cb91771f005d4add16052dda0bd12d7989c40037933429c129c489031663711e"
+      "bytes": 4844,
+      "sha256": "072dd56e3caaf676478972c3f00b8fe62f874618591448fad49059cbc92ada55"
     },
     {
       "kind": "rank",
       "id": "diamond",
       "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-diamond.png",
-      "bytes": 19706,
-      "sha256": "985e8014770a65318d7d7af29403dbb9956591b6bd1c70810552b1dcf12fe773"
-    },
-    {
-      "kind": "rank",
-      "id": "gold",
-      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-gold.png",
-      "bytes": 22318,
-      "sha256": "da3330e0121aa23499fada2021bf159f317a67a72bf9cf5129cd0418e7e7846e"
-    },
-    {
-      "kind": "rank",
-      "id": "grandmaster",
-      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-grandmaster.png",
-      "bytes": 22874,
-      "sha256": "412a7f2e114f86486f079eac27df2053f1e0b2968a2ab24cd34a33a54aae845e"
-    },
-    {
-      "kind": "rank",
-      "id": "iron",
-      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-iron.png",
-      "bytes": 11994,
-      "sha256": "8c95ae91c6df75b5998510c5dde74b05f45a25f63ddc8e9750f05afd70dc7c12"
-    },
-    {
-      "kind": "rank",
-      "id": "master",
-      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-master.png",
-      "bytes": 21354,
-      "sha256": "33e57d5f1a4ef49775db2b107cf006594e643c0845bed4ba3b4193944235f5a7"
-    },
-    {
-      "kind": "rank",
-      "id": "platinum",
-      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-platinum.png",
-      "bytes": 20598,
-      "sha256": "5e5238fdfaa86030b36d5fce4dc8b24c6496355bdf1263c3454f54f21eb43d14"
-    },
-    {
-      "kind": "rank",
-      "id": "silver",
-      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-silver.png",
-      "bytes": 22450,
-      "sha256": "cf19211ca34fe5df64015f9d9af712df322dc09639403cc80e59ecf75da2bfdc"
+      "bytes": 3762,
+      "sha256": "cecaed52a6f68c83846a34ec26dc89eff6c4156c3287103f796fab24c923e0b0"
     },
     {
       "kind": "rank",
@@ -1282,8 +1240,50 @@
       "source": "https://raw.githubusercontent.com/LeagueAkari/LeagueAkari/dev/src/renderer-shared/assets/ranked-icons-large/emerald.png",
       "upstream": "Riot Games asset distributed by LeagueAkari",
       "gitBlob": "a2e6505bafc4db77e403f6ee77b913796694410f",
-      "bytes": 20476,
-      "sha256": "d58d478e17a4404dc5d481f58a381b6dd7636b3ac938571b40e2f51340eee67a"
+      "bytes": 4336,
+      "sha256": "e2b6963b725bebb8e08dc86af9b90dbddc9e87e0d5b7c8599c02c29a5f65dee1"
+    },
+    {
+      "kind": "rank",
+      "id": "gold",
+      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-gold.png",
+      "bytes": 4400,
+      "sha256": "c4826dc46755e7262b03b3048737ece17634b710a45ae8988283b113907f9e14"
+    },
+    {
+      "kind": "rank",
+      "id": "grandmaster",
+      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-grandmaster.png",
+      "bytes": 4048,
+      "sha256": "c28b3e3a4c036b4cdae0c12fe8c98cef5fe6e5782ba32df5761607fa48b9926d"
+    },
+    {
+      "kind": "rank",
+      "id": "iron",
+      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-iron.png",
+      "bytes": 2826,
+      "sha256": "bab1a4cfcd99fae0e70160868db4f9534ed777060da89a0985c146cbe90a36ce"
+    },
+    {
+      "kind": "rank",
+      "id": "master",
+      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-master.png",
+      "bytes": 4536,
+      "sha256": "c79c43777ba943789887f06b681e2b57d1803fab8611a454796c31128b19e46b"
+    },
+    {
+      "kind": "rank",
+      "id": "platinum",
+      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-platinum.png",
+      "bytes": 4226,
+      "sha256": "aa9a8166c7d156ccf4a602a813e8eb1734e2c1bcf0d532d2b73db3e6c47e1790"
+    },
+    {
+      "kind": "rank",
+      "id": "silver",
+      "source": "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/emblem-silver.png",
+      "bytes": 4364,
+      "sha256": "fbfa28d86a0416de7edee32c3a5e8b44ff91c9d41ffff6e4212d29eb1a21a7d8"
     }
   ]
 }

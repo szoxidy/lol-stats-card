@@ -4,6 +4,8 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
+import { get } from 'node:http';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { normalizeHistory, normalizeMatchV5History, normalizeRanked, statistics, validateSnapshot, mergeSnapshots, publicSnapshot, CardError, selectHistory } from '../src/model.mjs';
 import { parseCommandLine, parseLockfile, createLcuClient, selectClientProcess, fetchSgpByQueues } from '../src/lcu.mjs';
@@ -14,6 +16,7 @@ import { publishSnapshot } from '../src/publish.mjs';
 import { createCardServer } from '../src/server.mjs';
 import { renderCard } from '../src/render.mjs';
 import { readPlayerConfig } from '../src/settings.mjs';
+import { optimizeImage } from '../src/image.mjs';
 
 const timestamp = '2026-11-10T08:00:00.000Z';
 const owner = { puuid: 'fixture-owner', summonerId: 7, gameName: '测试玩家', tagLine: '00000', summonerLevel: 8 };
@@ -41,6 +44,90 @@ async function service(t, options) {
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
   return `http://127.0.0.1:${server.address().port}`;
 }
+
+test('图片转码缺失、异常或体积不降时保留原图，WebP 不重复编码', async () => {
+  const original = 'data:image/jpeg;base64,' + Buffer.alloc(6000).toString('base64');
+  assert.equal(await optimizeImage(original, 'backgroundArt', async () => null), original);
+  assert.equal(await optimizeImage(original, 'backgroundArt', async () => { throw new Error('timeout'); }), original);
+  assert.equal(await optimizeImage(original, 'profileIcon', async () => Buffer.alloc(6001)), original);
+  const bytes = await readFile(new URL('../assets/icons/ranks/emerald.webp', import.meta.url));
+  const webp = await optimizeImage(original, 'profileIcon', async () => bytes);
+  assert.equal(webp, 'data:image/webp;base64,' + bytes.toString('base64'));
+  const skipped = () => assert.fail('不应再次转码');
+  assert.equal(await optimizeImage(webp, 'profileIcon', skipped), webp);
+  assert.equal(await optimizeImage(null, 'backgroundArt', skipped), null);
+  const data = fixture();
+  data.assets = { profileIcon: webp, backgroundArt: webp };
+  assert.equal(validateSnapshot(data).assets.backgroundArt, webp);
+});
+
+// fetch 会自动解压，直接读 HTTP 响应以核对传输字节。
+async function cardResponse(base, headers = {}, method = 'GET') {
+  const url = base + '/card.svg?layout=wide&style=hex&theme=dark&queue=solo&radius=0';
+  const response = await new Promise((resolve, reject) => {
+    get(url, { headers, method }, resolve).on('error', reject);
+  });
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  return { status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) };
+}
+
+test('SVG 按 Accept-Encoding 协商，HEAD、304 与各编码的长度和校验标识一致', async t => {
+  const base = await service(t, { store: { read: async () => fixture() } });
+  const plain = await cardResponse(base);
+  assert.equal(plain.headers['content-encoding'], undefined);
+  assert.match(plain.body.toString(), /^<svg/);
+  const tag = plain.headers.etag;
+  for (const [accept, encoding] of [
+    ['gzip, br', 'br'], ['gzip', 'gzip'], ['br;q=0, gzip', 'gzip'],
+    ['br;q=0.3, GZip;q=0.8', 'gzip'], ['gzip;q=0.5, identity', undefined],
+    ['br;q=0, *', 'gzip'], ['identity', undefined], ['deflate', undefined]
+  ]) {
+    const { status, headers, body } = await cardResponse(base, { 'Accept-Encoding': accept });
+    assert.equal(status, 200);
+    assert.equal(headers.vary, 'Accept-Encoding');
+    assert.equal(headers['content-encoding'], encoding);
+    assert.equal(Number(headers['content-length']), body.length);
+    assert.equal(headers.etag, tag);
+    const decode = { br: brotliDecompressSync, gzip: gunzipSync }[encoding];
+    assert.deepEqual(decode ? decode(body) : body, plain.body);
+  }
+  const headers = { 'Accept-Encoding': 'br' };
+  const head = await cardResponse(base, headers, 'HEAD');
+  assert.equal(head.headers['content-length'], (await cardResponse(base, headers)).headers['content-length']);
+  assert.equal(head.body.length, 0);
+  const cached = await cardResponse(base, { ...headers, 'If-None-Match': tag.replace(/^W\//, '') });
+  assert.equal(cached.status, 304);
+  assert.equal(cached.headers.vary, 'Accept-Encoding');
+  assert.equal(cached.body.length, 0);
+  assert.equal((await cardResponse(base, { 'Accept-Encoding': '*;q=0' })).status, 406);
+});
+
+test('同一同步时间替换图片后，写入与过期重读都会更新 SVG、ETag 和压缩缓存', async t => {
+  let snapshot = fixture();
+  const token = 'z'.repeat(32);
+  const store = { read: async () => snapshot, write: async value => { snapshot = value; return value; } };
+  const base = await service(t, { store, syncToken: token });
+  const headers = { 'Accept-Encoding': 'gzip' };
+  const initial = await cardResponse(base, headers);
+  const next = structuredClone(snapshot);
+  next.assets.profileIcon = fixtureAvatar;
+  const posted = await fetch(base + '/api/snapshot', {
+    method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: JSON.stringify(next)
+  });
+  assert.equal(posted.status, 200);
+  const updated = await cardResponse(base, { ...headers, 'If-None-Match': initial.headers.etag });
+  assert.equal(updated.status, 200);
+  assert.notEqual(initial.headers.etag, updated.headers.etag);
+  assert.ok(gunzipSync(updated.body).includes(fixtureAvatar));
+  const br = await cardResponse(base, { 'Accept-Encoding': 'br' });
+  snapshot = fixture();
+  const later = Date.now() + 31000;
+  t.mock.method(Date, 'now', () => later);
+  const refreshed = await cardResponse(base, { 'Accept-Encoding': 'br', 'If-None-Match': br.headers.etag });
+  assert.equal(refreshed.status, 200);
+  assert.deepEqual(brotliDecompressSync(refreshed.body), gunzipSync(initial.body));
+});
 
 test('公开源码缺少私人账号配置时使用示例配置，已有配置及格式错误不能被覆盖', async t => {
   const directory = await sandbox(t), file = path.join(directory, 'player.json');
@@ -154,6 +241,14 @@ test('持久化白名单去掉原始身份/凭据，展示数据不含内部账�
   assert.ok(!JSON.stringify(clean).includes(owner.puuid));
   assert.ok(!('accountKey' in publicSnapshot(clean)));
   assert.throws(() => validateSnapshot({ ...data, accountKey: '' }));
+});
+
+test('/api/profile 为工作台省略内嵌图片，publicSnapshot 默认仍保留完整资产', async t => {
+  const data = { ...fixture(), assets: { profileIcon: fixtureAvatar, backgroundArt: fixtureAvatar, champions: {} } };
+  const base = await service(t, { store: { read: async () => data } });
+  const profile = await (await fetch(`${base}/api/profile`)).json();
+  assert.equal(profile.current.assets, undefined);
+  assert.equal(publicSnapshot(data).assets.profileIcon, fixtureAvatar);
 });
 
 test('接口暂不可用保留同一账号旧战绩，明确标为旧数据；拒收更旧快照', () => {

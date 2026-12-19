@@ -255,8 +255,9 @@ export function mergeSnapshots(previous, incoming) {
   return validateSnapshot(next);
 }
 
-export function publicSnapshot(snapshot) {
+export function publicSnapshot(snapshot, { includeAssets = true } = {}) {
   if (!snapshot) return { status: 'waiting', profile: null };
   const { accountKey: _privateKey, ...publicData } = snapshot;
+  if (!includeAssets) delete publicData.assets;
   return { ...publicData, status: 'ready', statistics: statistics(snapshot.history.games) };
 }

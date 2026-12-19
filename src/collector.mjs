@@ -6,6 +6,7 @@ import { publishSnapshot } from './publish.mjs';
 import { discoverClient, createLcuClient, fetchSgpByQueues } from './lcu.mjs';
 import { CardError, accountKey, normalizeRanked, normalizeHistory, normalizeMatchV5History, statistics, validateSnapshot, mergeSnapshots } from './model.mjs';
 import { readPlayerConfig } from './settings.mjs';
+import { optimizeImage } from './image.mjs';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const dataFile = () => path.join(process.env.LOL_CARD_DATA_DIR || path.join(root, 'data'), 'profile.json');
@@ -17,16 +18,23 @@ export async function readSnapshot(file = dataFile()) {
 
 export async function saveSnapshot(snapshot, file = dataFile()) {
   const validated = validateSnapshot(snapshot);
+  await writeSnapshotFile(validated, file);
+  return validated;
+}
+
+export async function writeSnapshotFile(snapshot, file, original) {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    await writeFile(temporary, `${JSON.stringify(validated, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    if (original !== undefined && (await readFile(file, 'utf8')) !== original) {
+      throw new Error('快照已更新，请重新执行。');
+    }
     await rename(temporary, file);
   } catch (error) {
     await unlink(temporary).catch(() => {});
     throw error;
   }
-  return validated;
 }
 
 export async function fetchProfileIcon(profileIconId, { request = fetch } = {}) {
@@ -102,6 +110,9 @@ export async function collectSnapshot({ discover = discoverClient, makeClient = 
   ];
   const icons = await Promise.allSettled(assetTasks);
   const icon = i => icons[i].status === 'fulfilled' ? icons[i].value : null;
+  const [profileIcon, backgroundArt] = await Promise.all([
+    optimizeImage(icon(0), 'profileIcon'), optimizeImage(icon(1), 'backgroundArt')
+  ]);
   const rawSkins = value(5);
   const ownedSkins = Array.isArray(rawSkins)
     ? rawSkins
@@ -113,7 +124,7 @@ export async function collectSnapshot({ discover = discoverClient, makeClient = 
     version: 1, accountKey: accountKey(summoner, region), syncedAt: timestamp,
     profile: { name: summoner.gameName || summoner.displayName, tag: summoner.tagLine || '', level: summoner.summonerLevel, region, profileIconId, backgroundSkinId },
     ranked: normalizeRanked(value(0), timestamp), history, ownedSkins,
-    assets: { profileIcon: icon(0), profileIconSource: icon(0) ? profileIconSource : null, backgroundArt: icon(1), champions: Object.fromEntries(top.map((c, i) => [c.id, icon(i + 2)])) }
+    assets: { profileIcon, profileIconSource: profileIcon ? profileIconSource : null, backgroundArt, champions: Object.fromEntries(top.map((c, i) => [c.id, icon(i + 2)])) }
   });
 }
 
