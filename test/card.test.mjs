@@ -370,6 +370,24 @@ test('s23 六边形能力卡输出4层圆角六边形雷达、内联头像与顺
   assert.equal((hexDark.match(/class="hex-dot"/g) || []).length, 6);
   assert.ok(hexDark.includes(fixtureAvatar));
   assert.ok(hexDark.includes('胜率') && hexDark.includes('KDA') && hexDark.includes('生存'));
+  assert.ok(hexDark.includes('分</text>'));
+
+  // 含同队总伤害与总击杀时，输出与参团显示百分比；旧快照缺字段时平滑回退
+  const enriched = fixture();
+  enriched.history.games = [{
+    ...enriched.history.games[0],
+    kills: 8, deaths: 4, assists: 10,
+    damage: 26000, duration: 1500, teamDamage: 90000, teamKills: 28
+  }];
+  const enrichedSvg = renderCard(validateSnapshot(enriched), { style: 'hex', theme: 'dark', motion: 'static' });
+  assert.ok(enrichedSvg.includes('>输出</text>') && enrichedSvg.includes('>29%</text>'));
+  assert.ok(enrichedSvg.includes('>参团</text>') && enrichedSvg.includes('>64%</text>'));
+
+  const legacy = fixture();
+  legacy.history.games = [{ ...legacy.history.games[0], damage: 22500, duration: 1500 }];
+  const legacySvg = renderCard(validateSnapshot(legacy), { style: 'hex', theme: 'dark', motion: 'static' });
+  assert.ok(legacySvg.includes('>900/分</text>') && legacySvg.includes('>助攻</text>'));
+
   const hexStatic = renderCard(data, { style: 'hex', theme: 'light', motion: 'static' });
   assert.doesNotMatch(hexStatic, /@keyframes|<script|<animate/);
   assert.ok(hexStatic.includes('data-style="hex"'));
@@ -461,7 +479,7 @@ test('国服 SGP 按队列优先拉取单双/灵活各最新 20 局并去重，�
   assert.equal(selectHistory(viaSgp.history.games, 'solo').games.length, 1);
   assert.equal(selectHistory(viaSgp.history.games, 'flex').games.length, 1);
   assert.equal(viaSgp.profile.backgroundSkinId, 103027);
-  assert.equal(viaSgp.assets.backgroundArt, fixtureAvatar);
+  assert.match(viaSgp.assets.backgroundArt, /^data:image\/(?:png|webp);base64,/);
   assert.ok(!JSON.stringify(viaSgp).includes('memory-only-jwt'));
 
   const fallback = await collectSnapshot({ ...baseOptions, fetchSgp: async () => { throw new Error('sgp down'); } });

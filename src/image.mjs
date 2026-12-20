@@ -17,16 +17,19 @@ function convert(command, args, input) {
 
 export async function encodeWebp(input, kind) {
   const avatar = kind === 'profileIcon';
-  const width = { profileIcon: '128', preset: '768', backgroundArt: '800' }[kind];
-  const quality = avatar ? '82' : '76';
-  let filter = `scale=${width}:${avatar ? width : '-2'}:flags=lanczos`;
-  if (kind === 'backgroundArt') filter += ',unsharp=5:5:0.2';
+  const quality = avatar ? '92' : '90';
   const ffmpeg = process.env.LOL_CARD_FFMPEG || 'ffmpeg';
+  const cwebpArgs = avatar
+    ? ['-quiet', '-q', quality, '-m', '6', '-resize', '160', '160', '-o', '-', '--', '-']
+    : ['-quiet', '-q', quality, '-m', '6', '-sharp_yuv', '-o', '-', '--', '-'];
+  const ffmpegArgs = [
+    '-v', 'error', '-f', 'image2pipe', '-i', 'pipe:0', '-frames:v', '1',
+    ...(avatar ? ['-vf', 'scale=160:160:flags=lanczos'] : []),
+    '-c:v', 'libwebp', '-quality', quality, '-compression_level', '6', '-f', 'webp', 'pipe:1'
+  ];
   const codecs = [
-    ['cwebp', ['-quiet', '-q', quality, '-m', '5', '-resize', width, avatar ? width : '0', '-o', '-', '--', '-']],
-    [ffmpeg, ['-v', 'error', '-f', 'image2pipe', '-i', 'pipe:0', '-frames:v', '1',
-      '-vf', filter, '-c:v', 'libwebp',
-      '-quality', quality, '-compression_level', '5', '-f', 'webp', 'pipe:1']]
+    ['cwebp', cwebpArgs],
+    [ffmpeg, ffmpegArgs]
   ];
   for (const [command, args] of codecs) {
     if (missing.has(command)) continue;

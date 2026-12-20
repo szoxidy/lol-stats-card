@@ -89,6 +89,15 @@ export function normalizeHistory(raw, summoner, champions = {}, timestamp = new 
       endedAt: Number.isFinite(ended.getTime()) ? ended.toISOString() : null
     };
     if (integer(stats.totalDamageDealtToChampions, 500_000)) row.damage = stats.totalDamageDealtToChampions;
+    const teammates = Array.isArray(game.participants) && participant.teamId != null
+      ? game.participants.filter(p => p.teamId === participant.teamId && p.stats)
+      : [];
+    if (teammates.length >= 2) {
+      const teamKills = teammates.reduce((sum, p) => sum + (integer(p.stats.kills, 1000) ? p.stats.kills : 0), 0);
+      const teamDamage = teammates.reduce((sum, p) => sum + (integer(p.stats.totalDamageDealtToChampions, 500_000) ? p.stats.totalDamageDealtToChampions : 0), 0);
+      if (integer(teamKills, 5000) && teamKills > 0) row.teamKills = teamKills;
+      if (integer(teamDamage, 2_500_000) && teamDamage > 0) row.teamDamage = teamDamage;
+    }
     games.push(row);
   }
   games.sort((a, b) => (Date.parse(b.endedAt) || 0) - (Date.parse(a.endedAt) || 0));
@@ -126,6 +135,15 @@ export function normalizeMatchV5History(rows, puuid, champions = {}, timestamp =
       endedAt: Number.isFinite(endMs) ? new Date(endMs).toISOString() : null
     };
     if (integer(participant.totalDamageDealtToChampions, 500_000)) row.damage = participant.totalDamageDealtToChampions;
+    const teammates = participant.teamId != null
+      ? info.participants.filter(p => p?.teamId === participant.teamId)
+      : [];
+    if (teammates.length >= 2) {
+      const teamKills = teammates.reduce((sum, p) => sum + (integer(p.kills, 1000) ? p.kills : 0), 0);
+      const teamDamage = teammates.reduce((sum, p) => sum + (integer(p.totalDamageDealtToChampions, 500_000) ? p.totalDamageDealtToChampions : 0), 0);
+      if (integer(teamKills, 5000) && teamKills > 0) row.teamKills = teamKills;
+      if (integer(teamDamage, 2_500_000) && teamDamage > 0) row.teamDamage = teamDamage;
+    }
     games.push(row);
   }
   games.sort((a, b) => (Date.parse(b.endedAt) || 0) - (Date.parse(a.endedAt) || 0));
@@ -156,7 +174,7 @@ export function radarMetrics(games) {
       { label: 'KDA', score: 0, text: '—' },
       { label: '击杀', score: 0, text: '—' },
       { label: '输出', score: 0, text: '—' },
-      { label: '助攻', score: 0, text: '—' },
+      { label: '参团', score: 0, text: '—' },
       { label: '生存', score: 0, text: '—' }
     ];
   }
@@ -166,10 +184,29 @@ export function radarMetrics(games) {
   const avgK = games.reduce((s, g) => s + g.kills, 0) / n;
   const avgD = games.reduce((s, g) => s + g.deaths, 0) / n;
   const avgA = games.reduce((s, g) => s + g.assists, 0) / n;
+  const shareGames = games.filter(g => integer(g.damage, 500_000) && integer(g.teamDamage, 2_500_000) && g.teamDamage > 0);
   const dpmGames = games.filter(g => integer(g.damage, 500_000) && integer(g.duration, 86400) && g.duration >= 300);
-  const hasDpm = dpmGames.length > 0;
-  const avgDpm = hasDpm ? dpmGames.reduce((s, g) => s + g.damage / (g.duration / 60), 0) / dpmGames.length : 0;
+  const kpGames = games.filter(g => integer(g.teamKills, 5000) && g.teamKills > 0);
   const combat = avgK + avgA;
+
+  let outputAxis;
+  if (shareGames.length > 0) {
+    const avgShare = shareGames.reduce((s, g) => s + Math.min(1, g.damage / g.teamDamage), 0) / shareGames.length;
+    outputAxis = { label: '输出', score: clamp((avgShare / 0.32) * 100), text: `${Math.round(avgShare * 100)}%` };
+  } else if (dpmGames.length > 0) {
+    const avgDpm = dpmGames.reduce((s, g) => s + g.damage / (g.duration / 60), 0) / dpmGames.length;
+    outputAxis = { label: '输出', score: clamp((avgDpm / 1000) * 100), text: `${Math.round(avgDpm)}/分` };
+  } else {
+    outputAxis = { label: '参战', score: clamp((combat / 18) * 100), text: combat.toFixed(1) };
+  }
+
+  let assistAxis;
+  if (kpGames.length > 0) {
+    const avgKp = kpGames.reduce((s, g) => s + Math.min(1, (g.kills + g.assists) / g.teamKills), 0) / kpGames.length;
+    assistAxis = { label: '参团', score: clamp((avgKp / 0.72) * 100), text: `${Math.round(avgKp * 100)}%` };
+  } else {
+    assistAxis = { label: '助攻', score: clamp((avgA / 11) * 100), text: avgA.toFixed(1) };
+  }
 
   const survival = Math.max(18, Math.min(99, Math.round((1 - avgD / 12.5) * 100)));
 
@@ -177,11 +214,9 @@ export function radarMetrics(games) {
     { label: '胜率', score: clamp(stats.winRate), text: `${stats.winRate}%` },
     { label: 'KDA', score: clamp((stats.kda / 4.2) * 100), text: String(stats.kda) },
     { label: '击杀', score: clamp((avgK / 10.5) * 100), text: avgK.toFixed(1) },
-    hasDpm
-      ? { label: '输出', score: clamp((avgDpm / 1000) * 100), text: `${(avgDpm / 1000).toFixed(1)}k` }
-      : { label: '参战', score: clamp((combat / 18) * 100), text: combat.toFixed(1) },
-    { label: '助攻', score: clamp((avgA / 11) * 100), text: avgA.toFixed(1) },
-    { label: '生存', score: survival, text: String(survival) }
+    outputAxis,
+    assistAxis,
+    { label: '生存', score: survival, text: `${survival}分` }
   ];
 }
 
@@ -201,6 +236,8 @@ export function validateSnapshot(input) {
     const row = { championId: g.championId, championName: text(g.championName, 32), won: g.won, kills: g.kills, deaths: g.deaths, assists: g.assists, queueId: integer(g.queueId, 10000) ? g.queueId : null, mode: g.mode, endedAt: iso(g.endedAt) };
     if (integer(g.damage, 500_000)) row.damage = g.damage;
     if (integer(g.duration, 86400) && g.duration > 0) row.duration = g.duration;
+    if (integer(g.teamDamage, 2_500_000) && g.teamDamage > 0) row.teamDamage = g.teamDamage;
+    if (integer(g.teamKills, 5000) && g.teamKills > 0) row.teamKills = g.teamKills;
     return row;
   });
   const status = section => statuses.has(section?.status) ? section.status : 'unavailable';

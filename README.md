@@ -101,7 +101,7 @@ powershell -ExecutionPolicy Bypass -File scripts/install-sync-task.ps1 -Uninstal
 
 ### 可选的图片压缩
 
-采集机安装 `cwebp` 或支持 libwebp 的 FFmpeg 后，采集时会尝试把头像和背景转为 WebP。可以通过 `LOL_CARD_FFMPEG` 指定 FFmpeg 路径。仅在输出更小时采用，缺少编码器或转换失败时沿用原图。展示服务可直接读取这些快照，按需获取的 `champ:*` 原画会在服务端首次缓存前尝试压缩。
+采集机安装 `cwebp` 或支持 libwebp 的 FFmpeg 后，采集时会以高画质参数把头像和背景转为 WebP：背景原画保留原始分辨率（`quality=90`，不缩放、不加锐化滤镜，避免发丝和细线条发糊），头像压到 `160×160`（`quality=92`，在 `68px` 展示位保持 2× 以上像素密度）。可以通过 `LOL_CARD_FFMPEG` 指定 FFmpeg 路径；仅在输出更小时采用，缺少编码器或转换失败时沿用原图。展示服务可直接读取这些快照，按需获取的 `champ:*` 原画会在服务端首次缓存前尝试压缩。
 
 已有快照可以先预览节省的字节数，再写入本地文件。默认读取 `LOL_CARD_DATA_DIR` 下的 `profile.json`，也可用 `--file` 指定文件。
 

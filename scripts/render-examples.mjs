@@ -17,6 +17,8 @@ const games = Array.from({ length: 20 }, (_, i) => ({
   championId: ids[i < 10 ? 0 : i < 16 ? 1 : 2],
   championName: champions[ids[i < 10 ? 0 : i < 16 ? 1 : 2]].name,
   won: i % 5 < 3, kills: 6 + i % 9, deaths: 3 + i % 6, assists: 9 + i % 13,
+  damage: 21000 + (i % 7) * 2600, duration: 1560 + (i % 5) * 140,
+  teamDamage: 86000 + (i % 5) * 6500, teamKills: 30 + (i % 8) * 3,
   mode: i % 4 ? 'KIWI' : 'CLASSIC', queueId: i % 4 ? 2400 : 440,
   endedAt: '2026-11-01T12:00:00.000Z'
 }));

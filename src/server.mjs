@@ -13,7 +13,15 @@ import { readPlayerConfig } from './settings.mjs';
 import { optimizeImage } from './image.mjs';
 import { isRiotRegion, collectRiotSnapshot, RIOT_ROUTING } from './riot.mjs';
 
-const files = new Map([['/', ['public/index.html', 'text/html; charset=utf-8']], ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']], ['/style.css', ['public/style.css', 'text/css; charset=utf-8']], ['/riot.txt', ['public/riot.txt', 'text/plain; charset=utf-8']]]);
+const files = new Map([
+  ['/', ['public/index.html', 'text/html; charset=utf-8']],
+  ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']],
+  ['/style.css', ['public/style.css', 'text/css; charset=utf-8']],
+  ['/favicon.svg', ['public/favicon.svg', 'image/svg+xml']],
+  ['/favicon.ico', ['public/favicon.svg', 'image/svg+xml']],
+  ['/robots.txt', ['public/robots.txt', 'text/plain; charset=utf-8']],
+  ['/riot.txt', ['public/riot.txt', 'text/plain; charset=utf-8']],
+]);
 const safeError = error => error instanceof CardError ? { code: error.code, message: error.message } : { code: 'REQUEST_FAILED', message: '操作未完成，已有数据已保留。' };
 
 const compressBr = promisify(brotliCompress);
