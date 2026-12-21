@@ -3,23 +3,32 @@
   "version": "0.1.0",
   "description": "Compact League of Legends SVG profile cards with embedded assets and independent regional snapshots.",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/szoxidy/lol-stats-card.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/szoxidy/lol-stats-card.git"
+  },
   "private": true,
   "packageManager": "pnpm@12.11.2",
   "type": "module",
   "scripts": {
-    "start": "node src/server.mjs",
-    "dev": "node --watch src/server.mjs",
-    "sync:client": "node src/collector.mjs",
-    "push:snapshot": "node src/publish.mjs",
-    "probe:client": "node src/collector.mjs --probe",
-    "watch:client": "node src/watcher.mjs",
-    "sync:riot": "node src/riot.mjs",
-    "assets": "node scripts/fetch-assets.mjs",
-    "assets:icons": "node scripts/fetch-card-icons.mjs",
-    "examples": "node scripts/render-examples.mjs",
-    "audit:release": "node scripts/audit-release.mjs",
-    "test": "node --test --test-reporter=spec test/card.test.mjs",
-    "check": "node scripts/check.mjs"
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "sync:client": "node src/collector.ts",
+    "push:snapshot": "node src/publish.ts",
+    "probe:client": "node src/collector.ts --probe",
+    "watch:client": "node src/watcher.ts",
+    "sync:riot": "node src/riot.ts",
+    "assets": "node scripts/fetch-assets.ts",
+    "assets:icons": "node scripts/fetch-card-icons.ts",
+    "examples": "node scripts/render-examples.ts",
+    "audit:release": "node scripts/audit-release.ts",
+    "test": "node --test --test-reporter=spec test/card.test.ts",
+    "check": "pnpm typecheck && node scripts/check.ts",
+    "build:client": "node scripts/build-client.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }

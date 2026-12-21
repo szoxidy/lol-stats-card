@@ -6,7 +6,7 @@
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$WatcherScript = Join-Path $RepoRoot "src\watcher.mjs"
+$WatcherScript = Join-Path $RepoRoot "src\watcher.ts"
 
 if ($Uninstall) {
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue

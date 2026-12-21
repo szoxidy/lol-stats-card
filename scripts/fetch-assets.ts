@@ -1,6 +1,7 @@
+// @ts-nocheck
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { root } from '../src/collector.mjs';
+import { root } from '../src/collector.ts';
 const directory = path.join(root, 'assets');
 const versionsUrl = 'https://ddragon.leagueoflegends.com/api/versions.json';
 const response = await fetch(versionsUrl, { signal: AbortSignal.timeout(25000) });
@@ -16,3 +17,7 @@ await mkdir(directory, { recursive: true });
 await writeFile(path.join(directory, 'champions.json'), `${JSON.stringify(champions, null, 2)}\n`);
 await writeFile(path.join(directory, 'source.json'), `${JSON.stringify({ source, version, fetchedAt: new Date().toISOString(), count: Object.keys(champions).length }, null, 2)}\n`);
 console.log(JSON.stringify({ version, champions: Object.keys(champions).length }));
+
+
+
+

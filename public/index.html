@@ -29,7 +29,7 @@
       <nav class="topbar-actions" aria-label="站点导航">
         <span class="status-pill" id="source-pill">读取中</span>
         <a class="nav-link" href="#self-host">自托管部署</a>
-        <a class="nav-link nav-link--github" href="https://github.com/szoxidy/lol-stats-card" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          <a class="nav-link nav-link--github" href="https://github.com/szoxidy/lol-stats-card" target="_blank" rel="noopener noreferrer"><span>GitHub</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8"/><path d="M19 13v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/></svg></a>
       </nav>
     </div>
   </header>
@@ -185,7 +185,7 @@
               <button type="button" data-embed="md" aria-selected="false">Markdown</button>
               <button type="button" data-embed="html" aria-selected="false">HTML</button>
             </div>
-            <button type="button" class="btn btn--copy" id="copy-embed">复制代码</button>
+            <button type="button" class="btn btn--copy" id="copy-embed"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>复制代码</span></button>
           </div>
           <pre class="embed-code"><code id="embed-code"></code></pre>
         </div>
@@ -203,21 +203,21 @@
           <span class="guide-step">01</span>
           <h3>一键部署到 Vercel</h3>
           <p>适合海外服或全球嵌入。绑定免费 Upstash Redis 保存快照；若填入 <code>RIOT_API_KEY</code>，即可自动开启海外服在线查询与定时刷新。</p>
-          <a class="guide-cta" href="https://vercel.com/new/clone?repository-url=https://github.com/szoxidy/lol-stats-card" target="_blank" rel="noopener noreferrer">Deploy with Vercel ↗</a>
+          <a class="guide-cta" href="https://vercel.com/new/clone?repository-url=https://github.com/szoxidy/lol-stats-card" target="_blank" rel="noopener noreferrer"><span>Deploy with Vercel</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8"/><path d="M19 13v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4"/></svg></a>
         </article>
 
         <article class="guide-card">
           <span class="guide-step">02</span>
           <h3>Docker / 1Panel 独立源站</h3>
           <p>国内访问低延迟。复制仓库并在 <code>deploy/.env</code> 填入 32 位以上随机 <code>LOL_CARD_SYNC_TOKEN</code>，一条命令拉起：</p>
-          <code class="guide-cmd">docker compose -f deploy/compose.yaml up -d</code>
+          <div class="guide-command"><code class="guide-cmd">docker compose -f deploy/compose.yaml up -d</code><button type="button" class="guide-copy" data-copy="docker compose -f deploy/compose.yaml up -d" aria-label="复制 Docker 命令"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
         </article>
 
         <article class="guide-card">
           <span class="guide-step">03</span>
           <h3>国服本机只读静默同步</h3>
           <p>国服无公开免登录接口，本机运行只读采集器从运行中的客户端回环读取战绩与名片皮肤，不碰账号密码或 Cookie，局后自动推送到公网。</p>
-          <code class="guide-cmd">pnpm sync:client &amp;&amp; pnpm push:snapshot</code>
+          <div class="guide-command"><code class="guide-cmd">pnpm sync:client &amp;&amp; pnpm push:snapshot</code><button type="button" class="guide-copy" data-copy="pnpm sync:client && pnpm push:snapshot" aria-label="复制同步命令"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
         </article>
       </div>
     </section>

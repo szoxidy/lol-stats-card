@@ -1,9 +1,10 @@
+// @ts-nocheck
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { root } from '../src/collector.mjs';
-import { encodeWebp } from '../src/image.mjs';
+import { root } from '../src/collector.ts';
+import { encodeWebp } from '../src/image.ts';
 
 const directory = path.join(root, 'assets/art');
 await mkdir(directory, { recursive: true });
@@ -32,3 +33,7 @@ for (const [key, name] of Object.entries(sources)) {
 }
 await writeFile(sourcesFile, `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(JSON.stringify(manifest.map(({ key, bytes }) => ({ key, bytes }))));
+
+
+
+

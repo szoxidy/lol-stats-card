@@ -2,7 +2,7 @@ services:
   lol-card:
     image: node:24-alpine
     working_dir: /app
-    command: ["node", "src/server.mjs"]
+    command: ["node", "src/server.ts"]
     restart: unless-stopped
     env_file: .env
     environment:
@@ -18,3 +18,4 @@ services:
       - ../public:/app/public:ro
       - ../assets:/app/assets:ro
       - ../data:/app/data
+

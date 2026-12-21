@@ -11,3 +11,5 @@ AGENTS.md
 docs/progress.md
 assets/icons/champions/*.png
 assets/art/*.jpg
+
+public/app.js

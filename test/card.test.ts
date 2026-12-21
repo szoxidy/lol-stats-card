@@ -7,16 +7,16 @@ import { once } from 'node:events';
 import { get } from 'node:http';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
-import { normalizeHistory, normalizeMatchV5History, normalizeRanked, statistics, validateSnapshot, mergeSnapshots, publicSnapshot, CardError, selectHistory } from '../src/model.mjs';
-import { parseCommandLine, parseLockfile, createLcuClient, selectClientProcess, fetchSgpByQueues } from '../src/lcu.mjs';
-import { collectSnapshot, saveSnapshot, readSnapshot } from '../src/collector.mjs';
-import { shouldSyncTransition, runWatcher } from '../src/watcher.mjs';
-import { collectRiotSnapshot, isRiotRegion } from '../src/riot.mjs';
-import { publishSnapshot } from '../src/publish.mjs';
-import { createCardServer } from '../src/server.mjs';
-import { renderCard } from '../src/render.mjs';
-import { readPlayerConfig } from '../src/settings.mjs';
-import { optimizeImage } from '../src/image.mjs';
+import { normalizeHistory, normalizeMatchV5History, normalizeRanked, statistics, validateSnapshot, mergeSnapshots, publicSnapshot, CardError, selectHistory } from '../src/model.ts';
+import { parseCommandLine, parseLockfile, createLcuClient, selectClientProcess, fetchSgpByQueues } from '../src/lcu.ts';
+import { collectSnapshot, saveSnapshot, readSnapshot } from '../src/collector.ts';
+import { shouldSyncTransition, runWatcher } from '../src/watcher.ts';
+import { collectRiotSnapshot, isRiotRegion } from '../src/riot.ts';
+import { publishSnapshot } from '../src/publish.ts';
+import { createCardServer } from '../src/server.ts';
+import { renderCard } from '../src/render.ts';
+import { readPlayerConfig } from '../src/settings.ts';
+import { optimizeImage } from '../src/image.ts';
 
 const timestamp = '2026-11-10T08:00:00.000Z';
 const owner = { puuid: 'fixture-owner', summonerId: 7, gameName: '测试玩家', tagLine: '00000', summonerLevel: 8 };
@@ -571,7 +571,7 @@ test('POST 与 PUT /api/snapshot 均支持真实推送、返回安全错误码�
   assert.ok(defaultSvg.includes('rx="19.25"'));
 
   // Vercel Web Fetch 入口同步加载与请求转发回归验证
-  const vercelEntry = createRequire(import.meta.url)('../api/card.js');
+  const vercelEntry = createRequire(import.meta.url)('../api/card.ts');
   assert.equal(typeof vercelEntry.default?.fetch, 'function');
   const healthRes = await vercelEntry.default.fetch(new Request('https://lol.example/health'));
   assert.equal(healthRes.status, 200);
@@ -708,3 +708,5 @@ test('回归：watcher 不泄漏 AbortSignal 监听、Riot 拉局限并发且遇
   const rootHeaderRule = vercelConfig.headers?.find(h => h.source === '/');
   assert.ok(rootHeaderRule?.headers?.some(h => h.key === 'Content-Security-Policy' && h.value.includes('https://stats.szoxidy.com')));
 });
+
+

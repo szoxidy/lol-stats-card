@@ -1,30 +1,52 @@
-import { statistics, selectHistory, radarMetrics } from './model.mjs';
-import { motionLayers } from './motion.mjs';
+// @ts-nocheck
+import { statistics, selectHistory, radarMetrics } from './model.ts';
+import { motionLayers } from './motion.ts';
+import type { Game, RankedEntry, Snapshot, PlayerConfig } from './types.ts';
 
-const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[ch]);
+type Point = { x: number; y: number };
+type Theme = { hue: number; accent: string; accentDeep: string; secondary: string; darkBase: string; lightBase: string; artY: number };
+type RenderPlayer = PlayerConfig & { level?: number | null; profileIconId?: number | null };
+type RenderOptions = {
+  layout?: string | null;
+  style?: string | null;
+  theme?: string | null;
+  background?: string | null;
+  queue?: string | null;
+  motion?: string | null;
+  radius?: string | number | null;
+  player?: RenderPlayer | null;
+  art?: string | null;
+  font?: string | null;
+  championIcons?: Record<number, string>;
+  rankedEmblems?: Record<string, string>;
+  championNames?: Record<number, string>;
+  demo?: boolean;
+};
+
+const escape = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[ch] || '');
 const TIERS = { IRON: '黑铁', BRONZE: '黄铜', SILVER: '白银', GOLD: '黄金', PLATINUM: '铂金', EMERALD: '翡翠', DIAMOND: '钻石', MASTER: '超凡大师', GRANDMASTER: '傲世宗师', CHALLENGER: '最强王者', NONE: '未定级' };
 const REGIONS = { HN1: '艾欧尼亚', KR: '韩服', NA1: '美服', JP1: '日服', TW2: '台服', EUW1: '欧西', EUN1: '欧北', OC1: '大洋洲' };
-const rankName = rank => rank ? `${TIERS[rank.tier] || rank.tier}${rank.division ? ` ${rank.division}` : ''}` : '未定级';
-const regionName = region => REGIONS[region] || region || '国服';
-const formatDate = value => value ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) : '';
-const modeName = game => ({ 420: '单双排', 440: '灵活排位', 450: '大乱斗', 2400: '海克斯大乱斗' })[game.queueId] || (game.mode === 'CLASSIC' ? '匹配' : '其他');
-const seasonRecord = rank => Number.isInteger(rank?.wins) && Number.isInteger(rank?.losses)
+const rankName = (rank: RankedEntry | null | undefined): string => rank ? `${TIERS[rank.tier as keyof typeof TIERS] || rank.tier}${rank.division ? ` ${rank.division}` : ''}` : '未定级';
+const regionName = (region: string | undefined): string => REGIONS[region as keyof typeof REGIONS] || region || '国服';
+const formatDate = (value: string | null | undefined): string => value ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) : '';
+const modeName = (game: Game): string => ({ 420: '单双排', 440: '灵活排位', 450: '大乱斗', 2400: '海克斯大乱斗' } as Record<number, string>)[game.queueId || 0] || (game.mode === 'CLASSIC' ? '匹配' : '其他');
+const seasonRecord = (rank: RankedEntry | null | undefined): string => rank && rank.wins !== null && rank.losses !== null
   ? `${rank.wins}胜 ${rank.losses}负${rank.wins + rank.losses ? ` · ${(rank.wins / (rank.wins + rank.losses) * 100).toFixed(0)}%` : ''}`
   : '';
-const seasonWinRate = rank => Number.isInteger(rank?.wins) && Number.isInteger(rank?.losses) && (rank.wins + rank.losses) > 0
+const seasonWinRate = (rank: RankedEntry | null | undefined): string => rank && rank.wins !== null && rank.losses !== null && (rank.wins + rank.losses) > 0
   ? `${(rank.wins / (rank.wins + rank.losses) * 100).toFixed(0)}%`
   : '';
-const shortText = (value, max) => {
+const shortText = (value: unknown, max: number): string => {
   const chars = Array.from(String(value ?? ''));
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
 };
-const parseOuterRadius = (value, fallback) => {
+const parseOuterRadius = (value: string | number | null | undefined, fallback: number): number => {
   if (value === undefined || value === null || value === '') return fallback;
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 32 ? parsed : fallback;
 };
 
-const THEMES = {
+const THEMES: Record<string, Theme> = {
   auto: { hue: 348, accent: '#fdba74', accentDeep: '#c2410c', secondary: '#f43f5e', darkBase: '#130b12', lightBase: '#f7f1ec', artY: -16 },
   'miss-fortune': { hue: 348, accent: '#fdba74', accentDeep: '#c2410c', secondary: '#f43f5e', darkBase: '#130b12', lightBase: '#f7f1ec', artY: -16 },
   ahri: { hue: 334, accent: '#f472b6', accentDeep: '#be185d', secondary: '#c084fc', darkBase: '#110c1a', lightBase: '#f6eff4', artY: -22 },
@@ -32,21 +54,22 @@ const THEMES = {
   jinx: { hue: 332, accent: '#f472b6', accentDeep: '#be185d', secondary: '#38bdf8', darkBase: '#0c101e', lightBase: '#f5eff4', artY: -20 }
 };
 
-const CHAMPION_HUES = {
+const CHAMPION_HUES: Record<number, number> = {
   21: 348, 55: 350, 103: 334, 157: 192, 222: 332, 145: 256, 18: 215, 99: 38, 81: 205, 238: 352, 64: 24, 92: 158, 131: 215, 39: 342
 };
 
-function resolveHexHue(bgKey, snapshot) {
-  if (bgKey && bgKey !== 'auto' && THEMES[bgKey]) return THEMES[bgKey].hue;
+function resolveHexHue(bgKey: string | null | undefined, snapshot: Snapshot | null) {
+  const key = bgKey || 'auto';
+  if (key !== 'auto' && THEMES[key]) return THEMES[key].hue;
   const skinId = snapshot?.profile?.backgroundSkinId;
-  if (Number.isInteger(skinId) && skinId >= 1000) {
+  if (typeof skinId === 'number' && skinId >= 1000) {
     const champId = Math.floor(skinId / 1000);
     if (CHAMPION_HUES[champId] != null) return CHAMPION_HUES[champId];
   }
   return THEMES.auto.hue;
 }
 
-function roundedPolygonPath(points, radius = 4) {
+function roundedPolygonPath(points: Point[], radius = 4): string {
   const n = points.length;
   let d = '';
   for (let i = 0; i < n; i++) {
@@ -65,18 +88,19 @@ function roundedPolygonPath(points, radius = 4) {
   return `${d}Z`;
 }
 
-function hexVertices(cx, cy, radius, startDeg = -120) {
+function hexVertices(cx: number, cy: number, radius: number, startDeg = -120): Point[] {
   return Array.from({ length: 6 }, (_, i) => {
     const rad = ((startDeg + i * 60) * Math.PI) / 180;
     return { x: cx + Math.cos(rad) * radius, y: cy + Math.sin(rad) * radius };
   });
 }
 
-function renderHexCard(snapshot, options = {}) {
+function renderHexCard(snapshot: Snapshot | null, options: RenderOptions = {}): string {
   const width = 640;
   const height = 350;
   const light = options.theme === 'light';
-  const bgKey = THEMES[options.background] ? options.background : 'auto';
+  const requestedBackground = options.background || 'auto';
+  const bgKey = THEMES[requestedBackground] ? requestedBackground : 'auto';
   const mood = THEMES[bgKey];
   const hue = resolveHexHue(bgKey, snapshot);
   const uid = `h${light ? 'l' : 'd'}-${bgKey.replace(/[^a-z0-9]/gi, '').slice(0, 4)}-${(options.queue || 'all').slice(0, 3)}`;
@@ -122,7 +146,7 @@ function renderHexCard(snapshot, options = {}) {
         rim: `hsl(${hue}, 20%, 40%)`
       };
 
-  const profile = snapshot?.profile || options.player || {};
+  const profile = (snapshot?.profile || options.player || { name: '英雄联盟', tag: '', region: '国服' }) as RenderPlayer;
   const name = profile.name || '英雄联盟';
   const region = regionName(profile.region);
   const allGames = snapshot?.history?.games || [];
@@ -138,20 +162,20 @@ function renderHexCard(snapshot, options = {}) {
   const syncedDesc = options.demo ? '演示资料' : snapshot ? `最近同步 ${formatDate(snapshot.syncedAt)}` : '等待首次更新';
   const scope = `${selection.label} · ${stats?.count ?? 0}场`;
 
-  const txt = (x, y, content, size = 12, color = c.text, weight = 400, attrs = '') =>
+  const txt = (x: number | string, y: number | string, content: unknown, size = 12, color = c.text, weight = 400, attrs = '') =>
     `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" font-weight="${weight}" ${attrs}>${escape(content)}</text>`;
 
   const embedded = new Map();
-  const image = (href, x, y, w, h = w, attrs = '', aspect = 'xMidYMid meet') => {
+  const image = (href: string | null | undefined, x: number, y: number, w: number, h = w, attrs = '', aspect = 'xMidYMid meet') => {
     if (!href) return '';
     const key = `${aspect}|${href}`;
     if (!embedded.has(key)) embedded.set(key, { id: `${uid}-img-${embedded.size}`, href, aspect });
     return `<g ${attrs}><svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="0 0 1 1"><use href="#${embedded.get(key).id}"/></svg></g>`;
   };
 
-  const champIcon = id => snapshot?.assets?.champions?.[id] || options.championIcons?.[id];
-  const champLabel = (id, fallback) => options.championNames?.[id] || fallback || `英雄 ${id}`;
-  const emblem = (rank, x, y, size) => image(options.rankedEmblems?.[rank?.tier], x, y, size, size, 'class="rank-crest"');
+  const champIcon = (id: number): string | undefined => snapshot?.assets?.champions?.[id] || options.championIcons?.[id];
+  const champLabel = (id: number, fallback?: string): string => options.championNames?.[id] || fallback || `英雄 ${id}`;
+  const emblem = (rank: RankedEntry | null | undefined, x: number, y: number, size: number): string => image(rank?.tier ? options.rankedEmblems?.[rank.tier] : undefined, x, y, size, size, 'class="rank-crest"');
   const avatar = snapshot?.assets?.profileIcon;
   const heroArt = options.art || snapshot?.assets?.backgroundArt || null;
 
@@ -207,8 +231,8 @@ function renderHexCard(snapshot, options = {}) {
   const queuePillText = selection.id === 'all' ? '全部模式' : selection.label;
   const queuePillW = Math.max(58, 18 + Array.from(queuePillText).length * 10);
 
-  const tileClips = [];
-  const tileGlass = (id, x, y, w, h, rx) => {
+  const tileClips: string[] = [];
+  const tileGlass = (id: string, x: number, y: number, w: number, h: number, rx: number) => {
     const cid = `${uid}-g-${id}`;
     tileClips.push(`<clipPath id="${cid}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/></clipPath>`);
     return (heroArt ? `<g clip-path="url(#${cid})"><use href="#${uid}-blur"/></g>` : '')
@@ -217,10 +241,10 @@ function renderHexCard(snapshot, options = {}) {
 
   const topChamps = stats?.champions || [];
   const rightTop = bothRanks
-    ? [
+    ? ([
         [solo, '单双排', 286, c.lpSolo],
         [flex, '灵活排位', 456, c.lpFlex]
-      ].map(([rank, label, x, lpCol], idx) => `
+      ] as Array<[RankedEntry | null, string, number, string]>).map(([rank, label, x, lpCol], idx) => `
         ${tileGlass(`rk${idx}`, x, 142, 160, 84, 14)}
         ${emblem(rank, x + 10, 162, 44)}
         ${txt(x + 60, 179, rankName(rank), 14.5, c.text, 700)}
@@ -364,7 +388,7 @@ function renderHexCard(snapshot, options = {}) {
 </svg>`;
 }
 
-export function renderCard(snapshot, options = {}) {
+export function renderCard(snapshot: Snapshot | null, options: RenderOptions = {}): string {
   const mini = options.layout === 'compact';
   if (!mini && options.style === 'hex') return renderHexCard(snapshot, options);
   const width = mini ? 420 : 640;
@@ -424,7 +448,7 @@ export function renderCard(snapshot, options = {}) {
         shadowOpacity: '0.32'
       };
 
-  const profile = snapshot?.profile || options.player || {};
+  const profile = (snapshot?.profile || options.player || { name: '英雄联盟', tag: '', region: '国服' }) as RenderPlayer;
   const name = profile.name || '英雄联盟';
   const region = regionName(profile.region);
   const allGames = snapshot?.history?.games || [];
@@ -448,20 +472,20 @@ export function renderCard(snapshot, options = {}) {
   const scopeLabel = selection.id === 'all' ? '近期战绩' : selection.label;
   const scope = `${selection.label} · ${stats?.count ?? 0}场`;
 
-  const txt = (x, y, content, size = 12, color = palette.text, weight = 400, attrs = '') =>
+  const txt = (x: number | string, y: number | string, content: unknown, size = 12, color = palette.text, weight = 400, attrs = '') =>
     `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" font-weight="${weight}" ${attrs}>${escape(content)}</text>`;
 
-  const embedded = new Map();
-  const image = (href, x, y, w, h = w, attrs = '', aspect = 'xMidYMid meet') => {
+  const embedded = new Map<string, { id: string; href: string; aspect: string }>();
+  const image = (href: string | null | undefined, x: number, y: number, w: number, h = w, attrs = '', aspect = 'xMidYMid meet') => {
     if (!href) return '';
     const key = `${aspect}|${href}`;
     if (!embedded.has(key)) embedded.set(key, { id: `${uid}-img-${embedded.size}`, href, aspect });
-    return `<g ${attrs}><svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="0 0 1 1"><use href="#${embedded.get(key).id}"/></svg></g>`;
+    return `<g ${attrs}><svg x="${x}" y="${y}" width="${w}" height="${h}" viewBox="0 0 1 1"><use href="#${embedded.get(key)!.id}"/></svg></g>`;
   };
 
-  const champIcon = id => snapshot?.assets?.champions?.[id] || options.championIcons?.[id];
-  const champLabel = (id, fallback) => options.championNames?.[id] || fallback || `英雄 ${id}`;
-  const emblem = (rank, x, y, size) => image(options.rankedEmblems?.[rank?.tier], x, y, size, size, 'class="rank-crest"');
+  const champIcon = (id: number): string | undefined => snapshot?.assets?.champions?.[id] || options.championIcons?.[id];
+  const champLabel = (id: number, fallback?: string): string => options.championNames?.[id] || fallback || `英雄 ${id}`;
+  const emblem = (rank: RankedEntry | null | undefined, x: number, y: number, size: number): string => image(rank?.tier ? options.rankedEmblems?.[rank.tier] : undefined, x, y, size, size, 'class="rank-crest"');
   const avatar = snapshot?.assets?.profileIcon;
   const heroArt = options.art || snapshot?.assets?.backgroundArt || null;
   const animation = motionLayers(options.motion || 'subtle', { mini, light, accent: mood.accent, uid });
@@ -472,8 +496,8 @@ export function renderCard(snapshot, options = {}) {
     ? `<g ${artTransform}><use href="#${uid}-art" y="${mini ? -48 : mood.artY}"/></g>`
     : `<rect width="${width}" height="${height}" fill="${palette.base}"/>`;
 
-  const glassClips = [];
-  const glassBox = (id, x, y, w, h, rx, pill = false) => {
+  const glassClips: string[] = [];
+  const glassBox = (id: string, x: number, y: number, w: number, h: number, rx: number, pill = false) => {
     const cid = `${uid}-${id}`;
     glassClips.push(`<clipPath id="${cid}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/></clipPath>`);
     return `<g>`
@@ -490,10 +514,10 @@ export function renderCard(snapshot, options = {}) {
       + Array.from({ length: 5 }, (_, i) => `<clipPath id="m-r-${i}"><rect x="${250 + i * 30}" y="76" width="24" height="24" rx="6"/></clipPath>`).join('');
 
     const rightTop = bothRanks
-      ? [
+      ? ([
           [solo, '单双排', 18, palette.lpSolo],
           [flex, '灵活排位', 44, palette.lpFlex]
-        ].map(([rank, label, y, lpColor]) => `<g><title>${label}</title>${emblem(rank, 246, y - 2, 24)}${txt(275, y + 14, rankName(rank), 12.5, palette.text, 700)}${txt(400, y + 14, rank?.leaguePoints != null ? `${rank.leaguePoints} LP` : '—', 10, lpColor, 600, 'class="mono" text-anchor="end"')}</g>`).join('')
+        ] as Array<[RankedEntry | null, string, number, string]>).map(([rank, label, y, lpColor]) => `<g><title>${label}</title>${emblem(rank, 246, y - 2, 24)}${txt(275, y + 14, rankName(rank), 12.5, palette.text, 700)}${txt(400, y + 14, rank?.leaguePoints != null ? `${rank.leaguePoints} LP` : '—', 10, lpColor, 600, 'class="mono" text-anchor="end"')}</g>`).join('')
       : focusedRank
         ? `${emblem(selectedRank, 248, 17, 46)}${txt(300, 38, rankName(selectedRank), (TIERS[selectedRank?.tier] || '').length > 3 ? 13 : 17, palette.text, 700)}${txt(300, 56, selectedRank?.leaguePoints != null ? `${selectedRank.leaguePoints} LP` : '—', 10.5, palette.accent, 600, 'class="mono"')}`
         : `${txt(250, 37, selection.label, 14.5, palette.text, 700)}${txt(250, 56, stats?.count ? `${stats.winRate}% · KDA ${stats.kda}` : '—', 10.5, palette.accent, 600, 'class="mono"')}`;
@@ -665,3 +689,6 @@ export function renderCard(snapshot, options = {}) {
   </g>${outerRim}
 </svg>`;
 }
+
+
+

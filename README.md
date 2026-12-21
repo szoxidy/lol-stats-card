@@ -86,7 +86,7 @@ powershell -ExecutionPolicy Bypass -File scripts/install-sync-task.ps1
 Start-ScheduledTask -TaskName LeagueCardAutoSync
 ```
 
-后台守护进程（`src/watcher.mjs`）开机静默运行、无窗口、无 UAC 弹窗：
+后台守护进程（`src/watcher.ts`）开机静默运行、无窗口、无 UAC 弹窗：
 - 未启动游戏时低频休眠；
 - 检测到客户端登录与每局游戏结算（`EndOfGame`）时，自动只读采集最新段位与多队列历史（优先国服 SGP 分页，失败无缝回退 LCU 20 局），并发 `PUT /api/snapshot` 推到你的国内/国外展示服务；
 - 不注入、不读进程内存、不执行游戏操作；所有认证令牌仅在进程内存中临时使用，绝不落盘、不打印、不上传。
@@ -106,8 +106,8 @@ powershell -ExecutionPolicy Bypass -File scripts/install-sync-task.ps1 -Uninstal
 已有快照可以先预览节省的字节数，再写入本地文件。默认读取 `LOL_CARD_DATA_DIR` 下的 `profile.json`，也可用 `--file` 指定文件。
 
 ```bash
-node scripts/optimize-snapshot.mjs --dry-run
-node scripts/optimize-snapshot.mjs --file ./data/profile.json --apply
+node scripts/optimize-snapshot.ts --dry-run
+node scripts/optimize-snapshot.ts --file ./data/profile.json --apply
 ```
 
 默认只预览。写入时只替换头像与背景，保留战绩和同步时间。更新远端展示需要另行推送快照。
@@ -116,7 +116,7 @@ node scripts/optimize-snapshot.mjs --file ./data/profile.json --apply
 
 ## 国内与海外双端独立展示
 
-`src/publish.mjs` 并发向多端展示服务推送同一份白名单快照；各端独立保存与渲染，一端失败不影响另一端，访客加载图片不触发上游请求也不跨境回源。
+`src/publish.ts` 并发向多端展示服务推送同一份白名单快照；各端独立保存与渲染，一端失败不影响另一端，访客加载图片不触发上游请求也不跨境回源。
 
 - `PUT /api/snapshot`：Bearer 鉴权写入（Token 至少 32 字符），拒绝错误账号与更旧快照。
 - `GET /card.svg`：按 `Accept-Encoding` 返回 Brotli、gzip 或原文，支持 `ETag` / `304`。反向代理应保留 `Vary: Accept-Encoding`。
@@ -135,3 +135,4 @@ pnpm audit:release  # 发布前核查私人路径、账号名与疑似凭据
 ## 许可
 
 原创代码采用 [MIT](LICENSE)。游戏美术、英雄图标与段位素材归 Riot Games 等权利方所有，字体遵循 OFL 许可，详情见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本项目与 Riot Games、腾讯无隶属或背书关系。
+

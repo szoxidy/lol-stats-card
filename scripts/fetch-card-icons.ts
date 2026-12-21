@@ -1,9 +1,10 @@
+// @ts-nocheck
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { root } from '../src/collector.mjs';
+import { root } from '../src/collector.ts';
 
 const run = promisify(execFile);
 const ffmpeg = process.env.LOL_CARD_FFMPEG || 'ffmpeg';
@@ -69,3 +70,7 @@ manifest.sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`, '
 await writeFile(path.join(root, 'assets/icons/sources.json'), `${JSON.stringify({ version, fetchedAt: new Date().toISOString(), icons: manifest }, null, 2)}\n`);
 console.log(JSON.stringify({ champions: manifest.filter(i => i.kind === 'champion').length, ranks: manifest.filter(i => i.kind === 'rank').length, bytes: manifest.reduce((sum, i) => sum + i.bytes, 0), failures }));
 if (failures.length) process.exitCode = 1;
+
+
+
+

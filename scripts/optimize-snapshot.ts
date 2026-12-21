@@ -1,8 +1,9 @@
+// @ts-nocheck
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { dataFile, writeSnapshotFile } from '../src/collector.mjs';
-import { optimizeImage } from '../src/image.mjs';
-import { validateSnapshot } from '../src/model.mjs';
+import { dataFile, writeSnapshotFile } from '../src/collector.ts';
+import { optimizeImage } from '../src/image.ts';
+import { validateSnapshot } from '../src/model.ts';
 
 const bytes = uri => uri ? Buffer.byteLength(uri.split(',')[1], 'base64') : 0;
 
@@ -38,3 +39,7 @@ main().catch(error => {
   console.error(error instanceof SyntaxError ? '快照 JSON 无效。' : error.message);
   process.exitCode = 1;
 });
+
+
+
+

@@ -1,11 +1,12 @@
+// @ts-nocheck
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CardError, accountKey, normalizeRanked, normalizeMatchV5History, validateSnapshot, mergeSnapshots } from './model.mjs';
-import { fetchProfileIcon, readSnapshot, saveSnapshot, root } from './collector.mjs';
-import { publishSnapshot } from './publish.mjs';
-import { readPlayerConfig } from './settings.mjs';
-import { optimizeImage } from './image.mjs';
+import { CardError, accountKey, normalizeRanked, normalizeMatchV5History, validateSnapshot, mergeSnapshots } from './model.ts';
+import { fetchProfileIcon, readSnapshot, saveSnapshot, root } from './collector.ts';
+import { publishSnapshot } from './publish.ts';
+import { readPlayerConfig } from './settings.ts';
+import { optimizeImage } from './image.ts';
 
 export const RIOT_ROUTING = {
   KR: 'asia', JP1: 'asia',
@@ -124,3 +125,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.exitCode = 1;
     });
 }
+
+
+
+

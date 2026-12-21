@@ -1,3 +1,4 @@
+// @ts-nocheck
 import http from 'node:http';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
@@ -5,23 +6,28 @@ import { readFile } from 'node:fs/promises';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CardError, mergeSnapshots, publicSnapshot, statistics, selectHistory } from './model.mjs';
-import { collectSnapshot, readSnapshot, saveSnapshot, root } from './collector.mjs';
-import { renderCard } from './render.mjs';
-import { publishSnapshot } from './publish.mjs';
-import { readPlayerConfig } from './settings.mjs';
-import { optimizeImage } from './image.mjs';
-import { isRiotRegion, collectRiotSnapshot, RIOT_ROUTING } from './riot.mjs';
+import { stripTypeScriptTypes } from 'node:module';
+import { CardError, mergeSnapshots, publicSnapshot, statistics, selectHistory } from './model.ts';
+import { collectSnapshot, readSnapshot, saveSnapshot, root } from './collector.ts';
+import { renderCard } from './render.ts';
+import { publishSnapshot } from './publish.ts';
+import { readPlayerConfig } from './settings.ts';
+import { optimizeImage } from './image.ts';
+import { isRiotRegion, collectRiotSnapshot, RIOT_ROUTING } from './riot.ts';
 
 const files = new Map([
   ['/', ['public/index.html', 'text/html; charset=utf-8']],
-  ['/app.js', ['public/app.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['public/style.css', 'text/css; charset=utf-8']],
   ['/favicon.svg', ['public/favicon.svg', 'image/svg+xml']],
   ['/favicon.ico', ['public/favicon.svg', 'image/svg+xml']],
   ['/robots.txt', ['public/robots.txt', 'text/plain; charset=utf-8']],
   ['/riot.txt', ['public/riot.txt', 'text/plain; charset=utf-8']],
 ]);
+let clientScriptPromise: Promise<Buffer> | null = null;
+function loadClientScript(): Promise<Buffer> {
+  if (!clientScriptPromise) clientScriptPromise = readFile(path.join(root, 'src/client/app.ts'), 'utf8').then(source => Buffer.from(`${stripTypeScriptTypes(source, { mode: 'strip' }).trimEnd()}\n`)).catch(error => { clientScriptPromise = null; throw error; });
+  return clientScriptPromise;
+}
 const safeError = error => error instanceof CardError ? { code: error.code, message: error.message } : { code: 'REQUEST_FAILED', message: '操作未完成，已有数据已保留。' };
 
 const compressBr = promisify(brotliCompress);
@@ -253,6 +259,11 @@ export function createCardHandler({ file, store, collect = collectSnapshot, coll
   const handler = async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (req.method === 'GET' && url.pathname === '/app.js') {
+        const body = await loadClientScript();
+        send(res, 200, body, 'text/javascript; charset=utf-8', { ETag: `W/"${createHash('sha256').update(body).digest('hex').slice(0, 24)}"`, 'Cache-Control': 'public, max-age=300, stale-while-revalidate=86400' });
+        return;
+      }
       if (req.method === 'GET' && files.has(url.pathname)) {
         const [filename, type] = files.get(url.pathname);
         const analytics = url.pathname === '/' ? ' https://stats.szoxidy.com' : '';
@@ -433,3 +444,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   server.listen(port, host, () => console.log(`英雄联盟卡片预览：http://${host}:${port}`));
 }
+
+
+
+

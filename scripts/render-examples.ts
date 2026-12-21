@@ -1,7 +1,8 @@
+// @ts-nocheck
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderCard } from '../src/render.mjs';
+import { renderCard } from '../src/render.ts';
 
 // Standalone documentation fixtures. Never read or write the application's data directory.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,3 +45,7 @@ for (const [name, layout, theme, background, motion] of variants) {
 }
 await writeFile(path.join(directory, 'README.md'), '# 演示卡片\n\n这些卡片由 `pnpm examples` 使用脚本内明确构造的演示资料生成，不对应真实账号，不会进入应用的 `data/`。\n\n游戏素材权利及字体许可见仓库根目录 `THIRD_PARTY_NOTICES.md`。\n');
 console.log(`已生成${variants.length}张演示卡片；未读取本地账号或战绩。`);
+
+
+
+

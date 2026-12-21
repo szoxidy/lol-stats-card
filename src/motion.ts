@@ -21,3 +21,4 @@ export function motionLayers(mode = 'subtle', { mini = false, light = false, acc
     foreground: `<rect class="glass-sheen" x="0" y="0" width="${Math.round(width * 0.42)}" height="${height}" fill="url(#${uid}-sheen)" pointer-events="none"/>`
   };
 }
+
